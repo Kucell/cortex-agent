@@ -304,6 +304,7 @@ cortex-agent decisions request --project . \
   --gate mission \
   --type merge \
   --requested-by worktree-coordinator \
+  --task-id "<task-id>" \
   --prompt "Approve this exact worktree merge?" \
   --gate-action merge \
   --options '["approve","reject"]' \

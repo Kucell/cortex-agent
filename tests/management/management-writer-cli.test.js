@@ -199,7 +199,8 @@ for (const lang of ["en", "zh"]) {
     // Execute the documented examples, not a duplicated list of request flags.
     const doc = fs.readFileSync(path.join(ROOT, "templates", lang, ".agent", "workflows", "worktree.md"), "utf8");
     const resource = `git:example.invalid/fixture#integrate:topic@${"a".repeat(40)}->main@${"b".repeat(40)}#strategy:pr-handoff#digest:${"c".repeat(64)}`;
-    const fixtureSuffix = "fixture-aaaaaaa-bbbbbbb-cccccccc";
+    const taskId = "T-WORKTREE-FIXTURE";
+    const fixtureSuffix = `${taskId}-aaaaaaa-bbbbbbb-cccccccc`;
     function example(group, action) {
       const lines = doc.split("\n");
       const start = lines.findIndex((line) => line.startsWith(`cortex-agent ${group} ${action} --project .`));
@@ -208,7 +209,7 @@ for (const lang of ["en", "zh"]) {
       while (lines[end].endsWith("\\")) end++;
       const command = lines.slice(start, end + 1).join(" ").replace(/\\\s+/g, " ")
         .replaceAll("<task-id>-<source-short-sha>-<target-short-sha>-<resource-digest8>", fixtureSuffix)
-        .replaceAll("<resource-ref>", resource);
+        .replaceAll("<task-id>", taskId).replaceAll("<resource-ref>", resource);
       return [...command.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g)]
         .map((match) => match[1] ?? match[2] ?? match[3]).slice(1);
     }
@@ -227,6 +228,7 @@ for (const lang of ["en", "zh"]) {
     const waitpointPath = path.join(project, ".agent", "waitpoints", `${waitpoint.waitpoint_id}.json`);
     const before = fs.readFileSync(waitpointPath, "utf8");
     assert.deepEqual(decision.gate, { action: "merge", resource_ref: resource });
+    assert.deepEqual(decision.relations.task_ids, [taskId]);
     assert.deepEqual(waitpoint.gate, decision.gate);
     assert.equal(waitpoint.decision_id, decision.decision_id);
     assert.equal(waitpoint.owner_workflow, "/worktree");
