@@ -301,16 +301,17 @@ git:<repository>#integrate:<source-branch>@<source-head>-><target-branch>@<targe
 ```bash
 cortex-agent decisions request --project . \
   --decision-id D-worktree-<task-id>-<source-short-sha>-<target-short-sha>-<resource-digest8> \
-  --gate worktree \
+  --gate mission \
   --type merge \
   --requested-by worktree-coordinator \
   --prompt "Approve this exact worktree merge?" \
-  --action merge \
+  --gate-action merge \
+  --options '["approve","reject"]' \
   --resource-ref "<resource-ref>"
 
 cortex-agent waitpoints create --project . \
   --waitpoint-id WP-worktree-<task-id>-<source-short-sha>-<target-short-sha>-<resource-digest8> \
-  --gate worktree \
+  --gate mission \
   --owner-workflow /worktree \
   --reason "Exact commits and integration strategy require user approval" \
   --action merge \

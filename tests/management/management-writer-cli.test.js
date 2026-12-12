@@ -190,3 +190,68 @@ test("waitpoint writer rejects non-schema owner workflow and writes schema-compl
   assert.equal(entry.resource_ref, "mission:M-TEST");
   assert.equal(entry.decision_id, null);
 });
+
+for (const lang of ["en", "zh"]) {
+  test(`documented ${lang} worktree merge requests and releases the exact resource`, (t) => {
+    const project = createProject();
+    t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+
+    // Execute the documented examples, not a duplicated list of request flags.
+    const doc = fs.readFileSync(path.join(ROOT, "templates", lang, ".agent", "workflows", "worktree.md"), "utf8");
+    const resource = `git:example.invalid/fixture#integrate:topic@${"a".repeat(40)}->main@${"b".repeat(40)}#strategy:pr-handoff#digest:${"c".repeat(64)}`;
+    const fixtureSuffix = "fixture-aaaaaaa-bbbbbbb-cccccccc";
+    function example(group, action) {
+      const lines = doc.split("\n");
+      const start = lines.findIndex((line) => line.startsWith(`cortex-agent ${group} ${action} --project .`));
+      assert.notEqual(start, -1, `missing ${group} ${action} example`);
+      let end = start;
+      while (lines[end].endsWith("\\")) end++;
+      const command = lines.slice(start, end + 1).join(" ").replace(/\\\s+/g, " ")
+        .replaceAll("<task-id>-<source-short-sha>-<target-short-sha>-<resource-digest8>", fixtureSuffix)
+        .replaceAll("<resource-ref>", resource);
+      return [...command.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g)]
+        .map((match) => match[1] ?? match[2] ?? match[3]).slice(1);
+    }
+    function execute(args, expected) {
+      const result = run(project, project, args);
+      assert.equal(result.status === 0, !expected, result.stderr);
+      const payload = JSON.parse(result.stdout);
+      if (expected) assert.equal(payload.error.code, expected);
+      return payload;
+    }
+    const request = example("decisions", "request");
+    const create = example("waitpoints", "create");
+    const release = example("waitpoints", "release");
+    const decision = execute(request).decision;
+    const waitpoint = execute(create).waitpoint;
+    const waitpointPath = path.join(project, ".agent", "waitpoints", `${waitpoint.waitpoint_id}.json`);
+    const before = fs.readFileSync(waitpointPath, "utf8");
+    assert.deepEqual(decision.gate, { action: "merge", resource_ref: resource });
+    assert.deepEqual(waitpoint.gate, decision.gate);
+    assert.equal(waitpoint.decision_id, decision.decision_id);
+    assert.equal(waitpoint.owner_workflow, "/worktree");
+    assert.equal(waitpoint.status, "blocked");
+
+    execute(release, "DECISION_NOT_APPROVED");
+    assert.equal(fs.readFileSync(waitpointPath, "utf8"), before);
+    execute(["decisions", "resolve", "--decision-id", decision.decision_id, "--gate", "user",
+      "--status", "approved", "--selected-option", "approve", "--resolved-by", "synthetic-test",
+      "--rationale", "Synthetic worktree contract test"]);
+    const wrongOwner = release.slice();
+    wrongOwner[wrongOwner.indexOf("--owner-workflow") + 1] = "/other";
+    execute(wrongOwner, "WAITPOINT_OWNER_MISMATCH");
+    assert.equal(fs.readFileSync(waitpointPath, "utf8"), before);
+    const other = request.slice();
+    other[other.indexOf("--decision-id") + 1] = "D-WRONG-SYNTHETIC-RESOURCE";
+    other[other.indexOf("--resource-ref") + 1] = resource.replace("topic@", "other@");
+    execute(other);
+    execute(["decisions", "resolve", "--decision-id", "D-WRONG-SYNTHETIC-RESOURCE", "--gate", "user",
+      "--status", "approved", "--selected-option", "approve", "--resolved-by", "synthetic-test",
+      "--rationale", "Synthetic different resource"]);
+    const wrongResource = release.slice();
+    wrongResource[wrongResource.indexOf("--decision-id") + 1] = "D-WRONG-SYNTHETIC-RESOURCE";
+    execute(wrongResource, "DECISION_GATE_MISMATCH");
+    assert.equal(fs.readFileSync(waitpointPath, "utf8"), before);
+    assert.equal(execute(release).waitpoint.status, "released");
+  });
+}
