@@ -199,6 +199,7 @@ for (const lang of ["en", "zh"]) {
     // Execute the documented examples, not a duplicated list of request flags.
     const doc = fs.readFileSync(path.join(ROOT, "templates", lang, ".agent", "workflows", "worktree.md"), "utf8");
     const resource = `git:example.invalid/fixture#integrate:topic@${"a".repeat(40)}->main@${"b".repeat(40)}#strategy:pr-handoff#digest:${"c".repeat(64)}`;
+    assert.doesNotMatch(doc, /--resource-ref merge:<task-id>@/);
     const taskId = "T-WORKTREE-FIXTURE";
     const fixtureSuffix = `${taskId}-aaaaaaa-bbbbbbb-cccccccc`;
     function example(group, action) {
