@@ -36,11 +36,19 @@ function inspect({ phase, exit, tap, testBlob, sourceBlob, repairBlob }) {
   check(fields.filter(s => s === "  type: 'test'").length === 1 &&
     fields.filter(s => /^  duration_ms: [0-9]+(?:\.[0-9]+)?$/.test(s)).length === 1, "case_type");
   if (red) {
-    check(fields.filter(s => /^  (?:failureType|code|error):/.test(s)).length === 3 &&
-      fields.includes("  error: |-") && fields.includes("  failureType: 'testCodeFailure'") &&
-      fields.includes("  code: 'ERR_ASSERTION'") &&
-      fields.some(s => s.trim() === "assert.ok(!result.applied.includes(rel) && !result.backedUp.includes(rel))") &&
-      fields.some(s => /keychain-account-isolation\.test\.js:211:14\)$/.test(s)), "wrong_failure");
+    // This is a contract for one fixed Node 24 fixture, not a generic TAP parser.
+    // Match the diagnostic block in order. A substring in another field or a
+    // later frame must never stand in for the assertion at the failure site.
+    const file = path.resolve("tests/secrets/keychain-account-isolation.test.js");
+    const diagnostic = [
+      "  type: 'test'", "  location: '" + file + ":178:1'", "  failureType: 'testCodeFailure'",
+      "  error: |-", "    The expression evaluated to a falsy value:", "",
+      "      assert.ok(!result.applied.includes(rel) && !result.backedUp.includes(rel))", "",
+      "  code: 'ERR_ASSERTION'", "  name: 'AssertionError'", "  expected: true", "  actual: false",
+      "  operator: '=='", "  stack: |-", "    TestContext.<anonymous> (" + file + ":211:14)",
+    ];
+    check(diagnostic.every((value, index) => fields[index + 1]?.trimEnd() === value) &&
+      fields.slice(1 + diagnostic.length).every(s => /^    [^ ]/.test(s)), "wrong_failure");
   } else {
     check(fields.length === 2, "unexpected_diagnostic");
   }

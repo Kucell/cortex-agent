@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { inspect } = require("./verify-pilot-tap.cjs");
 
+const location = require("node:path").resolve("tests/secrets/keychain-account-isolation.test.js");
 const title = "a failed backend update restores both scripts, prior backups and ownership before retry";
 const baseline = "375f333c59307a0aebd3d7ca2bf64b13c7d6cb24";
 const repaired = "b4a7b3144e3e0fcd1209970a1728a095b9a9ac75";
@@ -13,10 +14,12 @@ function sample(red) {
     sourceBlob: red ? baseline : repaired, repairBlob: red ? undefined : repaired,
     tap: ["TAP version 13", "# Subtest: " + title, (red ? "not ok" : "ok") + " 1 - " + title,
       "  ---", "  duration_ms: 20.05", "  type: 'test'",
-      ...(red ? ["  failureType: 'testCodeFailure'", "  error: |-",
-        "      assert.ok(!result.applied.includes(rel) && !result.backedUp.includes(rel))",
-        "  code: 'ERR_ASSERTION'", "  stack: |-",
-        "    TestContext.<anonymous> (/tmp/keychain-account-isolation.test.js:211:14)"] : []),
+      ...(red ? ["  location: '" + location + ":178:1'", "  failureType: 'testCodeFailure'", "  error: |-",
+        "    The expression evaluated to a falsy value:", "    ",
+        "      assert.ok(!result.applied.includes(rel) && !result.backedUp.includes(rel))", "    ",
+        "  code: 'ERR_ASSERTION'", "  name: 'AssertionError'", "  expected: true", "  actual: false",
+        "  operator: '=='", "  stack: |-", "    TestContext.<anonymous> (" + location + ":211:14)",
+        "    Test.run (node:internal/test_runner/test:1292:17)"] : []),
       "  ...", "1..1", "# tests 1", "# suites 0", "# pass " + Number(!red), "# fail " + Number(red),
       "# cancelled 0", "# skipped 0", "# todo 0", "# duration_ms 100.00", ""].join("\n"),
   };
@@ -55,5 +58,22 @@ test("reject unrelated failures and mismatched test, baseline or candidate input
   for (const change of [{ exit: 1 }, { repairBlob: undefined }, { phase: "T3", repairBlob: "1".repeat(40) },
     { repairBlob: baseline, sourceBlob: baseline }]) {
     assert.throws(() => inspect({ ...fixed, ...change }));
+  }
+});
+
+test("failure and rollback require the exact error block, test location and first stack frame", () => {
+  const event = sample(true);
+  const original = event.tap;
+  for (const phase of ["T1", "rollback"]) {
+    for (const tap of [
+      original.replace("  stack: |-", "  other: |-"),
+      original.replace("    TestContext.", "    wrong (unrelated.js:5:7)\n    TestContext."),
+      original.replaceAll("keychain-account-", "other-keychain-account-"),
+      original.replace(":178:1", ":179:1"),
+      original.replace("      assert.ok", "  comment: |-\n      assert.ok"),
+      original.replace("  code: ", "  code: 'EIO'\n  code: "),
+      original.replace("  stack: |-", "  stack: |-\n  stack: |-"),
+      original.replace("  error: |-", "  error: |-\n    unrelated failure"),
+    ]) assert.throws(() => inspect({ ...event, phase, tap }));
   }
 });
