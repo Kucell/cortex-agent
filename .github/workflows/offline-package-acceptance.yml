@@ -28,7 +28,7 @@ jobs:
         node: ["22", "24"]
     env:
       SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-      EXPECTED_GITLINK: f5ed21fec8e5de56966efcf0569bb648ef3ef4ec
+      EXPECTED_GITLINK: f8075541459308bbbca7ce4bd87ac8d25d1bd6e4
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

@@ -100,10 +100,15 @@ function loadConfig() {
     // Fail closed on identity scalars the minimal parser cannot safely decode.
     // In particular, '#' inside quotes must not silently change the account.
     const identity = line.match(/^\s*(?:-\s*)?(?:ref|service|account):\s*(.*)$/);
-    if (identity && (identity[1].includes("#") || (/^["']/.test(identity[1]) && identity[1].includes("\\")))) {
-      fail("unsupported_identity_scalar", "Identity values containing # or quoted escapes are not supported; use an unambiguous configuration.");
+    if (identity) {
+      // A comment starts only after whitespace outside a complete scalar.
+      const raw = identity[1].trim();
+      const quoted = /^["']/.test(raw);
+      const scalar = quoted ? raw.match(/^(?:"[^"\\#]*"|'[^'\\#]*')(?:\s+#.*)?$/)
+        : raw.match(/^[^#]+?(?:\s+#.*)?$/);
+      if (!scalar) fail("unsupported_identity_scalar", "Ambiguous identity or quoted escape.");
     }
-    const trimmed = line.replace(/#.*$/, "").replace(/^\s+/, "");
+    const trimmed = line.replace(/#.*$/, "").trim();
     if (!trimmed) continue;
     if (trimmed === "secrets:") {
       inSecrets = true;
@@ -113,14 +118,24 @@ function loadConfig() {
       inSecrets = false;
     }
     if (inSecrets) {
-      const m = trimmed.match(/^-\s+ref:\s+(\S+)/);
-      if (m) out.secrets.push({ ref: m[1] });
+      const m = trimmed.match(/^-\s+ref:\s+(\S+)$/);
+      if (m) {
+        const ref = /^["']/.test(m[1]) ? m[1].slice(1, -1) : m[1];
+        if (!ref || out.secrets.some(item => item.ref === ref)) fail("unsupported_identity_scalar", "Empty or duplicate ref.");
+        out.secrets.push({ ref });
+      } else if (/^-\s*ref:/.test(trimmed)) {
+        fail("unsupported_identity_scalar", "Expected a single ref token.");
+      }
       // Child line: `    service: <value>` etc., must attach to the most
       // recently pushed ref. Test the trimmed prefix so leading indent
       // does NOT make us skip the match.
       const child = trimmed.match(/^(\w+):\s+(.+?)\s*$/);
-      if (child && child[1] !== "ref") {
+      if (child && child[1] === "ref") fail("unsupported_identity_scalar", "Expected a new ref list item.");
+      if (child) {
         const last = out.secrets[out.secrets.length - 1];
+        if (last && ["service", "account"].includes(child[1]) && Object.hasOwn(last, child[1])) {
+          fail("unsupported_identity_scalar", "Duplicate identity field.");
+        }
         if (last && !last[child[1]]) {
           const raw = child[2];
           const isIdentity = child[1] === "service" || child[1] === "account";

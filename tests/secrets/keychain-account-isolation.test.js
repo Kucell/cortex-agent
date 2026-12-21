@@ -174,3 +174,88 @@ test('dry run plans the pair without writes and failed entry update leaves the b
   assert.deepEqual(fs.readFileSync(dest(backendRel)), fs.readFileSync(backend));
   assert.deepEqual(sm.reconcileScripts(options).updates, []);
 });
+
+test('a failed backend update restores both scripts, prior backups and ownership before retry', t => {
+  const sm = require('../../lib/script/manifest.js');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pair-rollback-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const entry = 'skills/secrets/scripts/index.js';
+  const shell = 'skills/secrets/scripts/backends/keychain.sh';
+  const dest = rel => path.join(tmp, '.agent', rel);
+  fs.mkdirSync(path.dirname(dest(shell)), { recursive: true });
+  const opts = { cwd: tmp, templateDir: path.join(root, 'templates/en'), lang: 'en', apply: true };
+  const original = new Map();
+  for (const [rel, fixture] of [[entry, 'secrets-index-service-override.js'], [shell, 'keychain-service-only.sh']]) {
+    original.set(rel, fs.readFileSync(path.join(__dirname, 'fixtures', fixture)));
+    original.set(rel + '.bak', Buffer.from('previous ' + rel));
+    original.set(rel + '.bak.prev', Buffer.from('older ' + rel));
+  }
+  for (const [rel, bytes] of original) fs.writeFileSync(dest(rel), bytes);
+  const legacy = { [entry]: { origin_hash: 'legacy' }, [shell]: { origin_hash: 'legacy' } };
+  sm.writeManifest(tmp, { schema_version: 1, scripts: legacy });
+  const copy = fs.copyFileSync;
+  let injected = false;
+  try {
+    fs.copyFileSync = (source, target, ...args) => {
+      if (!injected && target === dest(shell)) {
+        injected = true;
+        fs.writeFileSync(target, 'partial');
+        throw new Error('backend write failed');
+      }
+      return copy(source, target, ...args);
+    };
+    const result = sm.reconcileScripts(opts);
+    assert.ok(injected);
+    assert.ok(result.failed.some(x => x.path === shell));
+    for (const rel of [entry, shell]) {
+      assert.ok(!result.applied.includes(rel) && !result.backedUp.includes(rel));
+      assert.deepEqual(sm.readManifest(tmp).scripts[rel], legacy[rel]);
+    }
+    for (const [rel, bytes] of original) assert.deepEqual(fs.readFileSync(dest(rel)), bytes);
+  } finally { fs.copyFileSync = copy; }
+  const retry = sm.reconcileScripts(opts);
+  assert.ok(retry.applied.includes(entry) && retry.applied.includes(shell));
+  for (const rel of [entry, shell]) assert.equal(sm.readManifest(tmp).scripts[rel].origin_hash, sm.hashFile(dest(rel)));
+  assert.deepEqual(sm.reconcileScripts(opts).applied, []);
+});
+
+test('a preserved backend prevents a partial entry upgrade in preview and apply', t => {
+  const sm = require('../../lib/script/manifest.js');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pair-custom-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const dest = path.join(tmp, '.agent/skills/secrets/scripts');
+  fs.mkdirSync(path.join(dest, 'backends'), { recursive: true });
+  const old = fs.readFileSync(path.join(__dirname, 'fixtures/secrets-index-service-override.js'));
+  fs.writeFileSync(path.join(dest, 'index.js'), old);
+  fs.writeFileSync(path.join(dest, 'backends/keychain.sh'), '# custom');
+  for (const apply of [false, true]) {
+    const report = sm.reconcileScripts({ cwd: tmp, templateDir: path.join(root, 'templates/zh'), lang: 'zh', apply });
+    assert.ok(!report.updates.some(x => x.path === 'skills/secrets/scripts/index.js'));
+    assert.deepEqual(fs.readFileSync(path.join(dest, 'index.js')), old);
+    assert.equal(fs.readFileSync(path.join(dest, 'backends/keychain.sh'), 'utf8'), '# custom');
+  }
+});
+
+test('identity comments are compatible and duplicate identities fail before backend selection', t => {
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'identity-config-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const scripts = path.join(tmp, '.agent/skills/secrets/scripts');
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.mkdirSync(path.join(tmp, '.agent/config'));
+  for (const name of ['index.js', 'redact.js']) {
+    fs.copyFileSync(path.join(root, 'templates/_shared/.agent/skills/secrets/scripts', name), path.join(scripts, name));
+  }
+  const list = text => {
+    fs.writeFileSync(path.join(tmp, '.agent/config/secrets.yml'), 'default_backend: env\nsecrets:\n' + text);
+    const proc = spawnSync(process.execPath, [path.join(scripts, 'index.js'), 'list', '--gate', 'user'], { cwd: tmp, encoding: 'utf8' });
+    return JSON.parse(proc.stdout);
+  };
+  const base = '  - ref: demo\n    service: shared\n    account: operator';
+  for (const account of ['operator', '"operator"', "'operator'"]) {
+    assert.equal(list(base.replace('operator', account) + '  # CI\n').secrets[0].account, 'operator');
+  }
+  for (const extra of ['    account: other', '    service: other', '  - ref: demo', '  - ref: "demo"', '    ref: other']) {
+    assert.equal(list(base + '\n' + extra + '\n').error, 'unsupported_identity_scalar');
+  }
+  assert.equal(list(base.replace('operator', '"operator # CI"')).error, 'unsupported_identity_scalar');
+});
