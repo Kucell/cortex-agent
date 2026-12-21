@@ -121,7 +121,13 @@ test("directory-FD SQLite observer: real POSIX confinement and fail-closed obser
   }
   await t.test("real unscheduled cross-process replacement race never reads another inode", t => {
     const r = observe(fixture(t), "race");
-    assert.equal(r.iterations, 300); assert.ok(r.unknown > 0); assert.equal(r.wrongReads, 0);
+    // A single-core scheduler may run all 300 calls while the same name
+    // is present or missing. Prove refusal during the held replacement,
+    // then check safety independently across the free-running exchanges.
+    assert.equal(r.heldUnknown, 1);
+    assert.equal(r.iterations, 300);
+    assert.ok(r.unknown >= 0 && r.unknown <= r.iterations);
+    assert.equal(r.wrongReads, 0);
     // The observer can only refuse a replacement it actually saw. The racer
     // reports how many exchanges it completed, so a race that never ran is
     // distinguishable from an observer that refused every replacement -- and
