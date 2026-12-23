@@ -59,6 +59,7 @@ Specialized agents with isolated model, tools, and context boundaries.
 | `refactoring-safety.md` | Refactor without behavior change; don’t blindly “fix” all lints |
 | `task-decomposition.md` | Large-requirement breakdown, multi-agent parallel judgment, task boundaries, and closure rules |
 | `worktree-collaboration.md` | Git worktree collaboration, timely commits, handoff, merge, and mainline validation rules |
+| `instruction-file-budget.md` | Root AGENTS.md is a router: keep it within 24 KiB; implementation records go to docs/ or .agent/ and are linked from the router |
 
 ## 🛠 Skills
 
