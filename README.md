@@ -6,14 +6,7 @@
 
 Cortex 管理的是**项目生命周期**，而不是某一次 Agent 会话的生命周期。Agent、设备、Cloud Sandbox 和聊天会话都可以是临时的；Task / Mission / Decision / Waitpoint / Queue / Lock / Handoff / Evidence 等治理事实必须保持持久、可恢复、可审计，并在并发写入时 fail closed。
 
-> **[v1.16.0 已发布](https://github.com/Kucell/cortex-agent/releases/tag/v1.16.0) · advisor-only**。本版提供只读 next-action 差距报告、建议计划草案、默认关闭的归档提案队列，以及升级保留与安全边界修复。`dispatch dry-run` 只读预览，`dispatch execute`、`dispatch <task-id>`、`daemon` 和 `trigger` 仍是 Phase 0 占位入口。建议与审查回执都不授予执行权限。
-
-### 近期路线图（待评审）
-
-- **v1.16.1** 优先核对升级与回退、审批隔离和模板兼容。补丁保持现有权限和公开接口。
-- **v1.17.0** 以经授权的三项依赖任务为首个连续开发试点。接入真实治理存储与执行宿主，逐项独立验收。未通过授权、恢复与隔离验证前不宣称支持 L3。
-
-详见[架构与停机恢复设计](docs/architecture/continuous-development.md)、[验收矩阵](docs/validation/continuous-development.md)和[治理路线图提案](https://github.com/Kucell/cortex-agent-agent/pull/44)。
+发布状态、兼容范围与路线图见 [docs/release-status.md](docs/release-status.md)。
 
 ## Remote & Detached Governance
 
@@ -506,6 +499,7 @@ node .agent/plugins/graphify/scripts/extract-subgraph.js \
 | :--- | :--- |
 | [docs/getting-started.md](docs/getting-started.md) | CLI 命令参考、新项目/已有项目完整接入流程 |
 | [docs/releasing.md](docs/releasing.md) | npm Trusted Publishing / OIDC 发布工作流、版本/tag、失败重试与发布证据 |
+| [docs/release-status.md](docs/release-status.md) | 当前发布版本、兼容范围、验证边界与路线图入口 |
 | [docs/workflows.md](docs/workflows.md) | 全部工作流命令、完整开发链路图、/ship 状态机 |
 | [docs/sub-agents.md](docs/sub-agents.md) | Sub-agent 架构图、技能映射、输出契约、路由配置 |
 | [docs/platform-integration.md](docs/platform-integration.md) | 11 平台集成方式、Claude Code 插件安装 |
