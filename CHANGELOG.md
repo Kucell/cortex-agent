@@ -7,14 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-23
+
+> **v1.16.1 是兼容维护版本，不新增公开 L3/执行权限。** 本版本汇总 v1.16.0（`f39f09a8`）到 `ceb6401f` 的 12 个合并：#206、#207、#208、#140、#196、#199、#200、#202、#209、#201、#198、#210。`dispatch execute`、`dispatch <task-id>`、`daemon` 和 `trigger` 仍为 Phase 0 占位入口；真实 Host 执行与自动派发边界保持不变。
+
 ### Added
 
-- `agent-registry.js check-in` now accepts optional worktree identity fields `--worktree-path`, `--branch`, `--base-branch`, `--base-commit`, `--agent-state-path` and `--purpose`. They persist in the existing Agent Registry entry and survive a later check-in that omits them.
-- `worktree-audit --require-identity` checks every non-primary worktree against the shared Agent Registry and exits 2 when a worktree has no matching `worktree_path` + `branch` entry. A detached worktree matches by `worktree_path` only, and `--identity-root <dir>` limits the gate to worktrees under that worktree root.
+- **Adaptive Memory Lifecycle P0（#206）**：新增 `memory health` 只读契约、lifecycle sidecar schema 与校验器、dry-run 零写入执行入口，以及可复算的基线脚本和固定语料；不改变既有记忆语义与健康判定口径。
+- **指令文件预算门禁（#207）**：新增根 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` 的 24 KiB 规则；`cortex-agent doctor` 输出指令文件预算并让 `doctor --json` 暴露 `instruction_budget`；新增 `check:instruction-budget` 并接入全量 CI，覆盖 `templates/**` 分发内容。
+- **工作树身份记录与审计（#208）**：`agent-registry.js check-in` 支持 `worktree_path`、`branch`、`base_branch`、`base_commit`、`agent_state_path`、`purpose` 可选身份字段；`worktree-audit --require-identity` 可按 Agent Registry 检查非主 worktree，支持 detached worktree 的 path-only 匹配与 `--identity-root` 作用域审计，并同步中英文模板、规则和测试。
 
 ### Changed
 
-- `/worktree` and the worktree-collaboration rule now state exactly where worktree identity is persisted: the `agent-registry.js check-in` call. The workflow also runs the identity audit after creating a worktree.
+- **发布状态与路线文档（#200）**：校正 v1.16.0 的发布状态和验证边界，明确 v1.16.1 只做兼容维护、v1.17.0 的受控连续开发架构与试点门槛。
+
+### Fixed
+
+- **设计 skill 的文档引用（#140）**：将 `design-system` skill 对 T-OD-001 的引用从模板未分发的项目相对路径改为框架仓库 URL，避免 `init` 后的项目引用落空。
+- **发布预检的 gitlink 对齐（#209）**：将 CLI 发布预检的 `GITLINK` 常量更新到当前 `.agent` 指针 `1f4ab4e1`，消除 `npm Release Automatic Preflight` 的 governance gitlink drift。
+- **Keychain 账户隔离与升级回退（#201，替代 #184）**：Keychain 凭据按 service 与 account 精确匹配；只迁移精确匹配的旧脚本，写入失败时恢复原文件、原备份及其账本归属；拒绝重复身份配置并兼容明确的尾注。
+- **worktree 合并审批隔离（#198）**：中英文 worktree 审批示例改为 mission 入口、merge 类型与精确资源指纹；手动派发入口排除 `type=merge` 与 `gate.action=merge`，避免仅凭已批准状态和任务关联误用合并批准；公共 `dispatch execute` 仍为占位入口。
+- **1.16.0 旧安装的 worktree 审批命令迁移（#210）**：显式 `cortex-agent update` 仅对与同语言 1.16.0 原始模板逐字节一致的 worktree 文档做一次性迁移，先校验摘要再原子替换并保留原文件硬链接备份；本地定制、Team Pack 管理或已有备份的文档保留，`--force-scripts` 也不覆盖流程文档，`upgrade` 保持增量添加语义。
+
+### Tests
+
+- **Decision 解析隔离回归（#196）**：新增 9 个负例，覆盖 `rejected` / `revision_requested` / `canceled` Decision 尝试释放 Waitpoint 时必须以 `decision_not_approved` 拒绝且状态快照零写入。
+- **模板层与 v1.17 建议回归（#199）**：补充中英文模板层解析、审批隔离及三任务建议依赖/撤销的回归检查，确认建议状态不授予执行权限。
+- **SQLite 跨进程替换回归稳定化（#202）**：将可控文件替换拒绝验证与自由并发观察分开，消除测试对调度偶然命中的依赖；未改生产 C 代码或 CI 重试策略。
 
 ## [1.16.0] - 2026-11-18
 
