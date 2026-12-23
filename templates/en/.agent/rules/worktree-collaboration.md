@@ -44,8 +44,9 @@ Each worktree must have recoverable identity:
 - `task_id` / `mission_id`
 - `agent_id` and role
 - `owned_files`
+- `purpose` — one sentence describing what this branch/worktree is for
 
-Record these fields in Agent Registry or handoff JSON.
+Record these fields in the Agent Registry through `agent-registry.js check-in` (`--worktree-path`, `--branch`, `--base-branch`, `--base-commit`, `--agent-state-path`, `--purpose`). Handoffs must still carry worktree path, branch, base/HEAD commit, and git status. `worktree-audit --require-identity` verifies that every non-primary worktree has a matching registry record.
 
 ### Directory layout
 

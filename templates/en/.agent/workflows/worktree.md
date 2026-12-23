@@ -102,8 +102,8 @@ ln -s "$(pwd)/.agent" ../<repo>-worktrees/<task-id>/.agent
 test -L .agent && readlink .agent
 ```
 
-3. 记录 `base_branch`、`base_commit`、`branch`、`worktree_path`、`agent_state_path`。
-4. 在 registry 中 check-in：
+3. 确认 `base_branch`、`base_commit`、`branch`、`worktree_path`、`agent_state_path` 与 `purpose`（一句话说明这个分支要完成什么）。
+4. 在 registry 中 check-in，并把工作树身份一并写入：
 
 ```bash
 node .agent/registry/scripts/agent-registry.js check-in \
@@ -111,8 +111,16 @@ node .agent/registry/scripts/agent-registry.js check-in \
   --role <role> \
   --model <model> \
   --task-id <task-id> \
-  --owned-files <paths>
+  --owned-files <paths> \
+  --worktree-path <worktree_path> \
+  --branch <branch> \
+  --base-branch <base-branch> \
+  --base-commit <base-commit> \
+  --agent-state-path <agent_state_path> \
+  --purpose "<该分支的目标>"
 ```
+
+`check-in` 会把这些字段持久化到 `.agent/registry/agents.json`；同一 agent 再次 check-in 时省略这些参数不会清除已记录值。创建完成后运行 `node .agent/skills/worktree-audit/scripts/index.js --require-identity`，确认非主 worktree 都已有匹配的 `worktree_path` + `branch` 记录。
 
 5. 获取任务锁：
 

@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const test = require("node:test");
 
 const root = path.resolve(__dirname, "..", "..");
@@ -68,4 +68,49 @@ test("worktree audit blocks unmerged paths as recovery_required", () => {
 test("runtime and distributed worktree audit scripts remain identical", () => {
   const runtime = path.join(root, ".agent/skills/worktree-audit/scripts/index.js");
   assert.equal(fs.readFileSync(runtime, "utf8"), fs.readFileSync(audit, "utf8"));
+});
+
+test("worktree audit --require-identity reports missing identity and accepts a recorded worktree", () => {
+  const repo = initRepo();
+  const container = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-worktree-audit-wt-"));
+  const worktree = path.join(container, "wt");
+  git(repo, "worktree", "add", "-q", worktree, "-b", "agent/T-1-test");
+  try {
+    let result = spawnSync(process.execPath, [audit, "--repo", repo, "--require-identity", "--json"], { encoding: "utf8" });
+    assert.equal(result.status, 2);
+    let report = JSON.parse(result.stdout);
+    let item = report.worktrees.find((entry) => entry.path === fs.realpathSync(worktree));
+    assert.equal(item.identity.state, "missing");
+    assert.equal(report.identity_check.ok, false);
+    assert.deepEqual(report.identity_check.missing, [fs.realpathSync(worktree)]);
+
+    const registryDir = path.join(repo, ".agent", "registry");
+    fs.mkdirSync(registryDir, { recursive: true });
+    fs.writeFileSync(path.join(registryDir, "agents.json"), JSON.stringify({
+      version: 1,
+      updated_at: null,
+      agents: [{
+        agent_id: "implementer-1",
+        worktree_path: worktree,
+        branch: "agent/T-1-test",
+        task_id: "T-1",
+        purpose: "audit identity test",
+      }],
+      event_log: [],
+    }));
+
+    result = spawnSync(process.execPath, [audit, "--repo", repo, "--require-identity", "--json"], { encoding: "utf8" });
+    assert.equal(result.status, 0);
+    report = JSON.parse(result.stdout);
+    item = report.worktrees.find((entry) => entry.path === fs.realpathSync(worktree));
+    assert.equal(item.identity.state, "recorded");
+    assert.equal(item.identity.task_id, "T-1");
+    assert.equal(item.identity.purpose, "audit identity test");
+    assert.equal(report.identity_check.ok, true);
+    assert.equal(report.worktrees.find((entry) => entry.path === fs.realpathSync(repo)).is_primary, true);
+  } finally {
+    try { git(repo, "worktree", "remove", "--force", worktree); } catch {}
+    fs.rmSync(container, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
 });

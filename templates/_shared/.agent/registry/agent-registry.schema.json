@@ -31,7 +31,13 @@
           "pending_artifacts": {
             "type": "array",
             "items": { "type": "string" }
-          }
+          },
+          "worktree_path": { "type": ["string", "null"] },
+          "branch": { "type": ["string", "null"] },
+          "base_branch": { "type": ["string", "null"] },
+          "base_commit": { "type": ["string", "null"] },
+          "agent_state_path": { "type": ["string", "null"] },
+          "purpose": { "type": ["string", "null"] }
         },
         "additionalProperties": false
       }
