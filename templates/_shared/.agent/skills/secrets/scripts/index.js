@@ -97,7 +97,18 @@ function loadConfig() {
   const out = { default_backend: null, secrets: [] };
   let inSecrets = false;
   for (const line of lines) {
-    const trimmed = line.replace(/#.*$/, "").replace(/^\s+/, "");
+    // Fail closed on identity scalars the minimal parser cannot safely decode.
+    // In particular, '#' inside quotes must not silently change the account.
+    const identity = line.match(/^\s*(?:-\s*)?(?:ref|service|account):\s*(.*)$/);
+    if (identity) {
+      // A comment starts only after whitespace outside a complete scalar.
+      const raw = identity[1].trim();
+      const quoted = /^["']/.test(raw);
+      const scalar = quoted ? raw.match(/^(?:"[^"\\#]*"|'[^'\\#]*')(?:\s+#.*)?$/)
+        : raw.match(/^[^#]+?(?:\s+#.*)?$/);
+      if (!scalar) fail("unsupported_identity_scalar", "Ambiguous identity or quoted escape.");
+    }
+    const trimmed = line.replace(/#.*$/, "").trim();
     if (!trimmed) continue;
     if (trimmed === "secrets:") {
       inSecrets = true;
@@ -107,15 +118,38 @@ function loadConfig() {
       inSecrets = false;
     }
     if (inSecrets) {
-      const m = trimmed.match(/^-\s+ref:\s+(\S+)/);
-      if (m) out.secrets.push({ ref: m[1] });
+      const m = trimmed.match(/^-\s+ref:\s+(\S+)$/);
+      if (m) {
+        const ref = /^["']/.test(m[1]) ? m[1].slice(1, -1) : m[1];
+        if (!ref || out.secrets.some(item => item.ref === ref)) fail("unsupported_identity_scalar", "Empty or duplicate ref.");
+        out.secrets.push({ ref });
+      } else if (/^-\s*ref:/.test(trimmed)) {
+        fail("unsupported_identity_scalar", "Expected a single ref token.");
+      }
       // Child line: `    service: <value>` etc., must attach to the most
       // recently pushed ref. Test the trimmed prefix so leading indent
       // does NOT make us skip the match.
       const child = trimmed.match(/^(\w+):\s+(.+?)\s*$/);
-      if (child && child[1] !== "ref") {
+      if (child && child[1] === "ref") fail("unsupported_identity_scalar", "Expected a new ref list item.");
+      if (child) {
         const last = out.secrets[out.secrets.length - 1];
-        if (last && !last[child[1]]) last[child[1]] = child[2].replace(/^["']|["']$/g, "");
+        if (last && ["service", "account"].includes(child[1]) && Object.hasOwn(last, child[1])) {
+          fail("unsupported_identity_scalar", "Duplicate identity field.");
+        }
+        if (last && !last[child[1]]) {
+          const raw = child[2];
+          const isIdentity = child[1] === "service" || child[1] === "account";
+          if (isIdentity && /^["']/.test(raw)) {
+            const quote = raw[0];
+            if (raw.length < 2 || raw.at(-1) !== quote || raw.slice(1, -1).includes(quote)) {
+              fail("unsupported_identity_scalar", "Identity values must use simple matching quotes or an unquoted scalar.");
+            }
+            last[child[1]] = raw.slice(1, -1);
+          } else {
+            if (isIdentity && /^[\[\]{},|>!&*]/.test(raw)) fail("unsupported_identity_scalar", "Unsupported identity scalar.");
+            last[child[1]] = isIdentity ? raw : raw.replace(/^["']|["']$/g, "");
+          }
+        }
       }
       continue;
     }
@@ -226,7 +260,11 @@ function main() {
   // as before the fix.
   const cfg = loadConfig();
   const declared = cfg?.secrets?.find?.((s) => s && s.ref === ref);
-  const service = flag("--service", argv) || declared?.service || ref;
+  const serviceOverride = flag("--service", argv);
+  if (declared && serviceOverride !== null && serviceOverride !== (declared.service || ref)) {
+    fail("service_override_disallowed", `--service must match the configured service for ref '${ref}'.`);
+  }
+  const service = serviceOverride || declared?.service || ref;
   // Account is the (service, account) tuple from config — never the operator's
   // --account flag.  Honoring --account would let a caller reach a different
   // row's secret (the yunxiao-pkg-upload incident).  Reject explicit overrides
