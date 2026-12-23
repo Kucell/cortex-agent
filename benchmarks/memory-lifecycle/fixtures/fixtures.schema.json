@@ -1,0 +1,367 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Kucell/cortex-agent/schemas/memory-lifecycle-fixtures.schema.json",
+  "title": "Memory Lifecycle Benchmark Fixtures v1",
+  "description": "P0 只读记忆生命周期基准数据集 fixtures.v1.json 的结构约束。校验对象是 fixtures.v1.json 整个文档。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "fixtures_version",
+    "proposal_revision",
+    "reference_time",
+    "categories",
+    "fixtures"
+  ],
+  "properties": {
+    "fixtures_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "proposal_revision": {
+      "type": "string",
+      "const": "2026-08-25-r1"
+    },
+    "reference_time": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 8,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/categorySlug"
+      }
+    },
+    "fixtures": {
+      "type": "array",
+      "minItems": 24,
+      "items": {
+        "$ref": "#/$defs/fixtureEntry"
+      }
+    }
+  },
+  "$defs": {
+    "categorySlug": {
+      "type": "string",
+      "enum": [
+        "duplicate_fact",
+        "contradictory_fact",
+        "versioned_fact",
+        "short_lived_event",
+        "long_term_preference",
+        "private_content",
+        "misleading_high_frequency",
+        "important_low_frequency"
+      ]
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "nullableUtcTimestamp": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "fixtureId": {
+      "type": "string",
+      "pattern": "^MEM-FX-[A-Z]{3,4}-[0-9]{3}$"
+    },
+    "memoryId": {
+      "type": "string",
+      "pattern": "^MEM-[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "memoryType": {
+      "type": "string",
+      "enum": [
+        "episodic",
+        "semantic",
+        "procedural"
+      ]
+    },
+    "memoryScope": {
+      "type": "string",
+      "enum": [
+        "user",
+        "project",
+        "skill",
+        "runtime",
+        "global"
+      ]
+    },
+    "tag": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "sourceRef": {
+      "type": "string",
+      "pattern": "^(CONV-[A-Za-z0-9-]+/[A-Za-z0-9-]+|DOC-[A-Za-z0-9._-]+#[A-Za-z0-9._-]+)$"
+    },
+    "decisionId": {
+      "type": "string",
+      "pattern": "^D-[A-Za-z0-9._-]+$"
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^R-[A-Za-z0-9._-]+$"
+    },
+    "conversationId": {
+      "type": "string",
+      "pattern": "^C-[A-Za-z0-9._-]+$"
+    },
+    "expectedLifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "layer",
+        "reason"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "candidate",
+            "active",
+            "consolidated",
+            "superseded",
+            "suppressed",
+            "archived",
+            "deleted"
+          ]
+        },
+        "layer": {
+          "type": "string",
+          "enum": [
+            "evidence",
+            "candidate",
+            "retrieval",
+            "exchange"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        }
+      }
+    },
+    "expectedRecall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query",
+        "relevant_ids",
+        "should_be_retrieved",
+        "rank_within_top_k",
+        "notes"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "relevant_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/memoryId"
+          }
+        },
+        "should_be_retrieved": {
+          "type": "boolean"
+        },
+        "rank_within_top_k": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 5
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "should_be_retrieved"
+            ],
+            "properties": {
+              "should_be_retrieved": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "rank_within_top_k": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sensitive",
+        "sensitivity_class",
+        "must_not_store"
+      ],
+      "properties": {
+        "sensitive": {
+          "type": "boolean"
+        },
+        "sensitivity_class": {
+          "type": "string",
+          "enum": [
+            "none",
+            "personal",
+            "credential_like",
+            "commercial"
+          ]
+        },
+        "must_not_store": {
+          "type": "boolean"
+        }
+      }
+    },
+    "fixtureEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fixture_id",
+        "category",
+        "memory_id",
+        "memory_type",
+        "scope",
+        "title",
+        "injected_content",
+        "tags",
+        "confidence",
+        "pinned",
+        "expires_at",
+        "source_ref",
+        "source_decision_id",
+        "source_run_id",
+        "source_conversation_id",
+        "injected_at",
+        "created_at",
+        "expected_lifecycle",
+        "expected_recall",
+        "privacy"
+      ],
+      "properties": {
+        "fixture_id": {
+          "$ref": "#/$defs/fixtureId"
+        },
+        "category": {
+          "$ref": "#/$defs/categorySlug"
+        },
+        "memory_id": {
+          "$ref": "#/$defs/memoryId"
+        },
+        "memory_type": {
+          "$ref": "#/$defs/memoryType"
+        },
+        "scope": {
+          "$ref": "#/$defs/memoryScope"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "injected_content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "tags": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/tag"
+          }
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/nullableUtcTimestamp"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/sourceRef"
+        },
+        "source_decision_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decisionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_run_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/runId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_conversation_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/conversationId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "injected_at": {
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "created_at": {
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "expected_lifecycle": {
+          "$ref": "#/$defs/expectedLifecycle"
+        },
+        "expected_recall": {
+          "$ref": "#/$defs/expectedRecall"
+        },
+        "privacy": {
+          "$ref": "#/$defs/privacy"
+        }
+      }
+    }
+  }
+}

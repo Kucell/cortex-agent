@@ -16,6 +16,7 @@ function now() {
 function usage() {
   console.log(`Usage:
   node .agent/registry/scripts/agent-registry.js check-in --agent-id <id> --role <role> --model <model> --task-id <task> [--mission-id <mission>] [--session-id <id>] [--owned-files a,b] [--pending-artifacts a,b]
+  check-in worktree identity: [--worktree-path <path>] [--branch <name>] [--base-branch <name>] [--base-commit <sha>] [--agent-state-path <path>] [--purpose <text>]
   node .agent/registry/scripts/agent-registry.js heartbeat --agent-id <id>
   node .agent/registry/scripts/agent-registry.js check-out --agent-id <id> --status completed|paused|failed|handed_off
   node .agent/registry/scripts/agent-registry.js list-active [--task-id <task>]
@@ -125,6 +126,17 @@ function checkIn(args) {
   const agentId = requireArg(args, "agent-id");
   const taskId = requireArg(args, "task-id");
   const sessionId = args["session-id"] || `session-${timestamp}`;
+  const identityFields = {};
+  for (const [argKey, field] of [
+    ["worktree-path", "worktree_path"],
+    ["branch", "branch"],
+    ["base-branch", "base_branch"],
+    ["base-commit", "base_commit"],
+    ["agent-state-path", "agent_state_path"],
+    ["purpose", "purpose"],
+  ]) {
+    if (typeof args[argKey] === "string" && args[argKey].trim()) identityFields[field] = args[argKey];
+  }
   const nextAgent = {
     agent_id: agentId,
     role: requireArg(args, "role"),
@@ -137,6 +149,7 @@ function checkIn(args) {
     status: "running",
     owned_files: splitList(args["owned-files"]),
     pending_artifacts: splitList(args["pending-artifacts"]),
+    ...identityFields,
   };
 
   const existingIndex = registry.agents.findIndex((agent) => agent.agent_id === agentId);
