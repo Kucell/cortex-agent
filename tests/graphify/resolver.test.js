@@ -12,15 +12,15 @@
 //   7. Manifest digest stability.
 //   8. Policy parsing + topology gating.
 //
-// The tests build their own fixtures (no real Git binary required). The
-// resolver accepts injected `gitContext` so we can pin HEAD, branch,
-// and peer list per case.
+// Resolver cases use injected `gitContext` fixtures. Hook installation cases
+// use a small real Git repository so --git-path and core.hooksPath are tested.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { execFileSync } = require("node:child_process");
 
 const manifestLib = require("../../lib/graphify/manifest");
 const policyLib = require("../../lib/graphify/policy");
@@ -129,6 +129,64 @@ test("resolveContext: self-worktree graph is selected with kind=self", () => {
   assert.equal(out.staleReasons.length, 0);
   assert.equal(out.fallbackReason, null);
   assert.ok(out.manifestDigest && out.manifestDigest.startsWith("sha256:"));
+});
+
+test("resolveContext: an outstanding semantic reminder blocks old graph use without repairing state", () => {
+  const root = mkRoot();
+  fakePlugin(root);
+  const graphDir = writeGraph(root);
+  const written = markersLib.writeMarker({
+    graphDir,
+    kind: markersLib.KIND.SEMANTIC,
+    reason: "docs_changed",
+    changedPaths: ["docs/guide.md"],
+  });
+  assert.equal(written.ok, true);
+  const view = path.join(graphDir, markersLib.MARKER_FILENAME);
+  fs.unlinkSync(view);
+
+  const out = resolver.resolveContext({
+    projectRoot: root,
+    gitContext: fakeGitContext(),
+    includeDirtyCheck: false,
+  });
+  assert.equal(out.available, false,
+    "the resolver must not claim freshness while semantic inputs are pending");
+  assert.ok(out.staleReasons.includes("stale_marker_pending"));
+  assert.equal(fs.existsSync(view), false,
+    "the read-only resolver must not repair the marker cache");
+});
+
+test("resolveContext: an unreadable reminder store fails closed", () => {
+  const root = mkRoot();
+  fakePlugin(root);
+  const graphDir = writeGraph(root);
+  markersLib.writeMarker({
+    graphDir,
+    kind: markersLib.KIND.SEMANTIC,
+    reason: "docs_changed",
+    changedPaths: ["docs/guide.md"],
+  });
+  const recordsDir = path.join(graphDir, markersLib.MARKER_RECORDS_DIRNAME);
+  const readdir = fs.readdirSync;
+  fs.readdirSync = function (target, ...args) {
+    if (String(target) === recordsDir) {
+      throw Object.assign(new Error("injected reminder read failure"), { code: "EIO" });
+    }
+    return readdir.call(this, target, ...args);
+  };
+  let out;
+  try {
+    out = resolver.resolveContext({
+      projectRoot: root,
+      gitContext: fakeGitContext(),
+      includeDirtyCheck: false,
+    });
+  } finally {
+    fs.readdirSync = readdir;
+  }
+  assert.equal(out.available, false);
+  assert.ok(out.staleReasons.includes("stale_marker_unreadable"));
 });
 
 test("resolveContext: primary-worktree fallback fires when self missing and policy permits", () => {
@@ -452,7 +510,7 @@ test("hook: detectPluginState marks missing pieces", () => {
 
 test("hook: installHook writes a managed hook when none exists", () => {
   const root = mkRoot();
-  fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: root });
   const r = hookLib.installHook({ projectRoot: root });
   assert.equal(r.ok, true);
   assert.equal(r.action, "created");
@@ -461,7 +519,7 @@ test("hook: installHook writes a managed hook when none exists", () => {
 
 test("hook: installHook appends when an unrelated user hook exists", () => {
   const root = mkRoot();
-  fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: root });
   const hookPath = path.join(root, ".git", "hooks", "post-commit");
   fs.writeFileSync(hookPath, "#!/usr/bin/env bash\necho user-defined\n");
   fs.chmodSync(hookPath, 0o755);
@@ -475,7 +533,7 @@ test("hook: installHook appends when an unrelated user hook exists", () => {
 
 test("hook: installHook is idempotent when already managed", () => {
   const root = mkRoot();
-  fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: root });
   hookLib.installHook({ projectRoot: root });
   const r = hookLib.installHook({ projectRoot: root });
   assert.equal(r.action, "unchanged");

@@ -1,6 +1,6 @@
 {
   "name": "cortex-agent",
-  "version": "1.15.7",
+  "version": "1.16.0",
   "description": "AI Agent Governance Framework for Cursor, Claude Code, Windsurf, Gemini CLI, and Antigravity",
   "bin": {
     "cortex-agent": "bin/cli.js",
@@ -58,7 +58,8 @@
     "guard:m040": "node scripts/m040/architecture-guard.js",
     "check:runtime-artifact-location": "node scripts/check-runtime-artifact-location.js",
     "check:portable-paths": "node scripts/check-portable-paths.js",
-    "check:template-dedup": "node scripts/check-template-dedup.js"
+    "check:template-dedup": "node scripts/check-template-dedup.js",
+    "check:instruction-budget": "node scripts/check-instruction-budget.js"
   },
   "keywords": [
     "ai",
