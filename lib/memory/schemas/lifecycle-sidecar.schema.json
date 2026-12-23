@@ -1,0 +1,231 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Kucell/cortex-agent/schemas/memory-lifecycle-state.schema.json",
+  "title": "Memory Lifecycle State Sidecar",
+  "description": "Sidecar metadata record describing the lifecycle, authority, provenance and authorization state of exactly one memory entry. IMPORTANT: this sidecar MUST NOT become a second source of truth for the memory body. The body text exists only in the memory entry file described by memory.schema.json; this sidecar stores lifecycle / permission / provenance metadata only. Per P-001 revision 2026-08-25-r1 (sections 4.1, 5, 6.2, 6.3, 7.1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "memory_id",
+    "memory_type",
+    "scope",
+    "layer",
+    "authority_tier",
+    "scope_owner",
+    "lifecycle_state",
+    "forget_level",
+    "confidence",
+    "supersedes",
+    "superseded_by",
+    "provenance",
+    "authorization_receipt",
+    "policy_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this sidecar schema contract itself."
+    },
+    "memory_id": {
+      "type": "string",
+      "pattern": "^MEM-[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "description": "Stable id of the memory entry this sidecar describes. The pattern is identical to the memory_id pattern in the body schema (memory.schema.json); the sidecar references the body, it never restates it."
+    },
+    "memory_type": {
+      "type": "string",
+      "enum": ["episodic", "semantic", "procedural"],
+      "description": "Memory type of the referenced body entry: episodic = specific event, semantic = stable fact, procedural = habit/preference."
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["user", "project", "skill", "runtime", "global"],
+      "description": "Visibility scope of the memory entry."
+    },
+    "layer": {
+      "type": "string",
+      "enum": ["evidence", "candidate", "retrieval", "exchange"],
+      "description": "P-001 section 4.1 memory layer. evidence = permanent read-only record; candidate = pending classification/consolidation; retrieval = lifecycle-managed memory JSON; exchange = human-readable projection."
+    },
+    "authority_tier": {
+      "type": "string",
+      "enum": ["evidence", "derived", "asserted", "provisional"],
+      "description": "Authority tier of the underlying claim. evidence = directly observed artifact; derived = computed from evidence; asserted = stated by a user/owner; provisional = not yet corroborated."
+    },
+    "scope_owner": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identifies who owns this memory, e.g. \"owner:project:cortex-agent\". The owner is the only party allowed to authorize suppression, archival or deletion."
+    },
+    "lifecycle_state": {
+      "type": "string",
+      "enum": [
+        "candidate",
+        "active",
+        "consolidated",
+        "superseded",
+        "suppressed",
+        "archived",
+        "deleted",
+        "rejected"
+      ],
+      "description": "P-001 section 5 lifecycle state. candidate -> active -> consolidated -> superseded, and active -> suppressed -> archived -> deleted. candidate -> rejected: policy or owner reject."
+    },
+    "forget_level": {
+      "type": "string",
+      "enum": ["L0", "L1", "L2", "L3"],
+      "description": "P-001 section 6.3 four-level forgetting. L0 = decay (lower recall weight); L1 = suppress (default recall does not return it); L2 = archive (moved out of the active store); L3 = delete (derived files removed, tombstone kept). Pinned, user-preference, Decision-derived and procedural memories must never be auto-advanced into L2 or L3."
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Confidence of the memory content in the range 0..1, as reported by the writing workflow."
+    },
+    "supersedes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^MEM-[A-Za-z0-9][A-Za-z0-9._-]*$"
+      },
+      "description": "Ids of memory entries this entry replaces. Required field, may be an empty array."
+    },
+    "superseded_by": {
+      "type": ["string", "null"],
+      "pattern": "^MEM-[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "description": "Id of the memory entry that replaces this one, or null when this entry was not superseded."
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_refs", "source_digests", "actor", "captured_at"],
+      "properties": {
+        "source_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "References of the sources this memory was derived from (memory ids, artifact paths or record ids). At least one source reference is required."
+        },
+        "source_digests": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(sha256:)?[a-f0-9]{64}$"
+          },
+          "description": "SHA-256 hex digests of the corresponding source artifacts, used to detect later drift of the source. Required field, may be an empty array."
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Who or what performed the write, e.g. \"user:owner\" or \"workflow:memory-curator\"."
+        },
+        "captured_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC 3339 timestamp of the capture."
+        }
+      },
+      "description": "Where the memory came from. Provenance points at sources; it never duplicates the memory body."
+    },
+    "authorization_receipt": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["authorized_by", "authorized_at", "receipt_ref"],
+      "properties": {
+        "authorized_by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Principal that granted the authorization."
+        },
+        "authorized_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC 3339 timestamp of the authorization."
+        },
+        "receipt_ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Reference to the stored receipt artifact (ledger entry id or file path)."
+        }
+      },
+      "description": "Authorization receipt for lifecycle-changing operations. A null value means this memory has NOT been authorized yet (no authorization granted). A dry-run plan is not an authorization and must never be recorded as a receipt."
+    },
+    "policy_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Version of the memory lifecycle policy that produced this sidecar, e.g. \"p-001@2026-08-25-r1\"."
+    }
+  },
+  "x-schema-identity": {
+    "kind": "memory-lifecycle-sidecar",
+    "relationship_to_body_schema": "sidecar 与既有正文 schema 一一对应；本文件不描述正文，正文仍由 memory.schema.json 描述。",
+    "body_schemas": [
+      {
+        "path": "templates/_base/.agent/memory/memory.schema.json",
+        "$id": "https://github.com/Kucell/cortex-agent/schemas/memory.schema.json"
+      },
+      {
+        "path": "templates/_shared/.agent/memory/memory.schema.json",
+        "$id": "https://github.com/Kucell/cortex-agent/schemas/memory.schema.json"
+      }
+    ],
+    "duplicate_body_schema_issue": "上述两个正文 schema 文件名相同且 $id 相同，构成仓库中唯一的 $id 重复对。",
+    "disposition": {
+      "chosen": "id-distinction",
+      "alternatives_considered": [
+        {
+          "option": "rename",
+          "rejected_because": "需要修改既有 templates 下的正文 schema 文件名与全部 21 个引用文件的内容，超出 P0「不得修改既有 schema 内容与既有引用」的边界"
+        },
+        {
+          "option": "alias",
+          "rejected_because": "alias 仍需在既有 schema 文件内新增 $anchor/alias 声明，同样修改既有文件内容，超出 P0 边界"
+        },
+        {
+          "option": "id-distinction",
+          "chosen_because": "sidecar 使用独立文件名与独立 $id，完全不触碰既有文件即可消除歧义；重命名与 alias 推迟到 P1 执行"
+        }
+      ],
+      "p0_scope": "P0 只识别并冻结处置方案，不执行重命名或 alias",
+      "p1_follow_up": "P1 执行正文 schema 重命名与全部引用点迁移，需要单独的迁移计划与回归验证"
+    },
+    "not_a_second_body_source": true
+  },
+  "x-impact-surface": {
+    "reference_count": 36,
+    "referencing_files": [
+      "docs/platform-integration.md",
+      "lib/commands/migrate-legacy-memory.js",
+      "lib/memory-validate.js",
+      "lib/memory/store.js",
+      "lib/memory/types.js",
+      "templates/_base/.agent/README.md",
+      "templates/_base/.agent/handoffs/sample.json",
+      "templates/_base/.agent/memory/README.md",
+      "templates/_base/.agent/memory/memory.schema.json",
+      "templates/_shared/.agent/memory/memory.schema.json",
+      "templates/en/.agent/memory/README.md",
+      "templates/en/.agent/rules/memory-protocol.md",
+      "templates/en/.agent/workflows/agent-update.md",
+      "templates/general/.agent/config/general-config.yaml",
+      "templates/general/.agent/config/general-config.zh.yaml",
+      "templates/general/.agent/skills/memory-curator/SKILL.md",
+      "templates/general/.agent/skills/memory-curator/scripts/memory-curator.js",
+      "templates/general/.agent/sub-agents/memory-curator.md",
+      "templates/general/.agent/workflows/memory-distill.md",
+      "templates/general/.agent/workflows/memory-recall.md",
+      "templates/zh/.agent/memory/README.md",
+      "templates/zh/.agent/rules/memory-protocol.md",
+      "templates/zh/.agent/workflows/agent-update.md",
+      "tests/template/_base-extraction.test.js"
+    ],
+    "note": "上述引用指向正文 schema；P0 新增 sidecar 不改变这些引用。sidecar 落地路径 lib/memory/schemas/lifecycle-sidecar.schema.json 是新增路径，与既有引用无冲突。统计口径：在仓库根执行 rg --hidden -l 'memory\\.schema\\.json' --glob '!node_modules' --glob '!.git' --glob '!lib/memory/schemas/lifecycle-sidecar.schema.json' . 得 24 个文件（相对路径、去 ./ 前缀、字典序）；reference_count=36 为该字符串的总出现次数（rg --hidden -o 计数），若改用 rg --hidden -c 逐文件求和则为 35（差 1 来自 templates/_base/.agent/memory/README.md 中同一行出现两次）。若不排除本 sidecar 文件本身，同一命令会得到 25 个文件 / 45 次出现 / -c 求和 44，其中 9 次是本文件对正文 schema 路径与 $id 的自引用。"
+  },
+  "x-proposal": {
+    "proposal_id": "P-001",
+    "revision": "2026-08-25-r1",
+    "sections": ["§4.1", "§5", "§6.2", "§6.3", "§7.1"]
+  }
+}
