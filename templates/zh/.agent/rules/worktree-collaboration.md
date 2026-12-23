@@ -46,7 +46,7 @@ linked_decisions: ["D-OKF-001"]
 - `owned_files`：该 worktree 允许写入的文件或目录范围
 - `purpose`：一句话说明这个分支/worktree 要完成什么
 
-创建 worktree 后，check-in 时必须通过 `agent-registry.js` 的 `--worktree-path`、`--branch`、`--base-branch`、`--base-commit`、`--agent-state-path`、`--purpose` 把这些字段写入 Agent Registry（`.agent/registry/agents.json`）。handoff 仍需携带 worktree path、branch、base/HEAD commit 和 git status。`worktree-audit --require-identity` 会校验非主 worktree 是否有匹配的 registry 记录。
+创建 worktree 后，check-in 时必须通过 `agent-registry.js` 的 `--worktree-path`、`--branch`、`--base-branch`、`--base-commit`、`--agent-state-path`、`--purpose` 把这些字段写入 Agent Registry（`.agent/registry/agents.json`）。handoff 仍需携带 worktree path、branch、base/HEAD commit 和 git status。`worktree-audit --require-identity` 会校验非主 worktree 是否有匹配的 registry 记录；`--identity-root` 可把作用域限定到项目 worktree 根，detached worktree 只需按 `worktree_path` 匹配。
 
 ### 目录布局
 

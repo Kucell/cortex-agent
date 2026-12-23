@@ -25,7 +25,8 @@ function parseWorktrees(raw) {
     const record = {};
     for (const line of block.split(/\r?\n/)) {
       const [key, ...rest] = line.split(" ");
-      if (key) record[key] = rest.join(" ");
+      if (key === "detached") record.detached = true;
+      else if (key) record[key] = rest.join(" ");
     }
     return record;
   });
@@ -85,9 +86,10 @@ function readAgentRegistry(repo) {
 function identityFor(worktree, isPrimary, agents, repo) {
   if (isPrimary) return { primary: true };
   const actual = canonicalPath(worktree.path);
+  const detached = worktree.branch === "detached";
   const matched = agents.find((agent) => {
     if (!agent || typeof agent.worktree_path !== "string" || !agent.worktree_path) return false;
-    if ((agent.branch || "") !== worktree.branch) return false;
+    if (!detached && (agent.branch || "") !== worktree.branch) return false;
     const recorded = path.isAbsolute(agent.worktree_path)
       ? agent.worktree_path
       : path.resolve(repo, agent.worktree_path);
@@ -157,15 +159,31 @@ function printHuman(value) {
   }
 }
 
+function withinRoot(candidate, root) {
+  const actual = canonicalPath(candidate);
+  const expected = canonicalPath(root);
+  return actual === expected || actual.startsWith(expected + path.sep);
+}
+
 try {
   const requireIdentity = process.argv.includes("--require-identity");
+  const identityRoot = option("--identity-root");
+  const scopeRoot = identityRoot ? path.resolve(identityRoot) : null;
   const value = report(option("--repo", process.cwd()));
+  let missingPaths = new Set();
   if (requireIdentity) {
-    const missing = value.worktrees.filter((worktree) => worktree.identity?.state === "missing");
-    value.identity_check = { required: true, ok: missing.length === 0, missing: missing.map((worktree) => worktree.path) };
+    const missing = value.worktrees.filter((worktree) => worktree.identity?.state === "missing"
+      && (!scopeRoot || withinRoot(worktree.path, scopeRoot)));
+    value.identity_check = {
+      required: true,
+      ok: missing.length === 0,
+      missing: missing.map((worktree) => worktree.path),
+      scope_root: scopeRoot,
+    };
+    missingPaths = new Set(missing.map((worktree) => worktree.path));
     if (missing.length) process.exitCode = 2;
   }
-  if (process.argv.includes("--dirty-only")) value.worktrees = value.worktrees.filter((worktree) => worktree.file_count > 0 || worktree.state === "unavailable" || (requireIdentity && worktree.identity?.state === "missing"));
+  if (process.argv.includes("--dirty-only")) value.worktrees = value.worktrees.filter((worktree) => worktree.file_count > 0 || worktree.state === "unavailable" || missingPaths.has(worktree.path));
   if (process.argv.includes("--json")) console.log(JSON.stringify(value, null, 2));
   else printHuman(value);
 } catch (error) {

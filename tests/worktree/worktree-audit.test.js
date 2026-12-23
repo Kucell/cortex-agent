@@ -114,3 +114,56 @@ test("worktree audit --require-identity reports missing identity and accepts a r
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("worktree audit accepts a path-only identity for a detached worktree", () => {
+  const repo = initRepo();
+  const container = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-worktree-audit-detached-"));
+  const worktree = path.join(container, "wt");
+  git(repo, "worktree", "add", "-q", "--detach", worktree, "main");
+  try {
+    let report = JSON.parse(spawnSync(process.execPath, [audit, "--repo", repo, "--require-identity", "--json"], { encoding: "utf8" }).stdout);
+    let item = report.worktrees.find((entry) => entry.path === fs.realpathSync(worktree));
+    assert.equal(item.branch, "detached");
+    assert.equal(item.identity.state, "missing");
+
+    const registryDir = path.join(repo, ".agent", "registry");
+    fs.mkdirSync(registryDir, { recursive: true });
+    fs.writeFileSync(path.join(registryDir, "agents.json"), JSON.stringify({
+      version: 1,
+      updated_at: null,
+      agents: [{ agent_id: "detached-owner", worktree_path: worktree, task_id: "T-DETACHED", purpose: "detached baseline" }],
+      event_log: [],
+    }));
+    report = JSON.parse(spawnSync(process.execPath, [audit, "--repo", repo, "--require-identity", "--json"], { encoding: "utf8" }).stdout);
+    item = report.worktrees.find((entry) => entry.path === fs.realpathSync(worktree));
+    assert.equal(item.identity.state, "recorded");
+    assert.equal(item.identity.purpose, "detached baseline");
+  } finally {
+    try { git(repo, "worktree", "remove", "--force", worktree); } catch {}
+    fs.rmSync(container, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("worktree audit --identity-root limits the identity gate to worktrees under that root", () => {
+  const repo = initRepo();
+  const container = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-worktree-audit-scope-"));
+  const worktree = path.join(container, "wt");
+  git(repo, "worktree", "add", "-q", worktree, "-b", "agent/T-2-scope");
+  try {
+    let result = spawnSync(process.execPath, [audit, "--repo", repo, "--require-identity", "--identity-root", path.join(container, "unrelated"), "--json"], { encoding: "utf8" });
+    assert.equal(result.status, 0);
+    let report = JSON.parse(result.stdout);
+    assert.equal(report.identity_check.ok, true);
+    assert.equal(report.identity_check.missing.length, 0);
+
+    result = spawnSync(process.execPath, [audit, "--repo", repo, "--require-identity", "--identity-root", container, "--json"], { encoding: "utf8" });
+    assert.equal(result.status, 2);
+    report = JSON.parse(result.stdout);
+    assert.deepEqual(report.identity_check.missing, [fs.realpathSync(worktree)]);
+  } finally {
+    try { git(repo, "worktree", "remove", "--force", worktree); } catch {}
+    fs.rmSync(container, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

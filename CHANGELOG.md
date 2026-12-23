@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `agent-registry.js check-in` now accepts optional worktree identity fields `--worktree-path`, `--branch`, `--base-branch`, `--base-commit`, `--agent-state-path` and `--purpose`. They persist in the existing Agent Registry entry and survive a later check-in that omits them.
-- `worktree-audit --require-identity` checks every non-primary worktree against the shared Agent Registry and exits 2 when a worktree has no matching `worktree_path` + `branch` entry.
+- `worktree-audit --require-identity` checks every non-primary worktree against the shared Agent Registry and exits 2 when a worktree has no matching `worktree_path` + `branch` entry. A detached worktree matches by `worktree_path` only, and `--identity-root <dir>` limits the gate to worktrees under that worktree root.
 
 ### Changed
 

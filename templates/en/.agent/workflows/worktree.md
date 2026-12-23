@@ -120,7 +120,7 @@ node .agent/registry/scripts/agent-registry.js check-in \
   --purpose "<该分支的目标>"
 ```
 
-`check-in` 会把这些字段持久化到 `.agent/registry/agents.json`；同一 agent 再次 check-in 时省略这些参数不会清除已记录值。创建完成后运行 `node .agent/skills/worktree-audit/scripts/index.js --require-identity`，确认非主 worktree 都已有匹配的 `worktree_path` + `branch` 记录。
+`check-in` 会把这些字段持久化到 `.agent/registry/agents.json`；同一 agent 再次 check-in 时省略这些参数不会清除已记录值。创建完成后运行 `node .agent/skills/worktree-audit/scripts/index.js --require-identity`，确认非主 worktree 都已有匹配的 `worktree_path` + `branch` 记录。使用自定义 worktree 根时加 `--identity-root "$CORTEX_WORKTREE_ROOT"`，只校验该范围内的 worktree；detached worktree 只需 `worktree_path` 匹配。
 
 5. 获取任务锁：
 

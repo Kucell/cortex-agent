@@ -46,7 +46,7 @@ Each worktree must have recoverable identity:
 - `owned_files`
 - `purpose` — one sentence describing what this branch/worktree is for
 
-Record these fields in the Agent Registry through `agent-registry.js check-in` (`--worktree-path`, `--branch`, `--base-branch`, `--base-commit`, `--agent-state-path`, `--purpose`). Handoffs must still carry worktree path, branch, base/HEAD commit, and git status. `worktree-audit --require-identity` verifies that every non-primary worktree has a matching registry record.
+Record these fields in the Agent Registry through `agent-registry.js check-in` (`--worktree-path`, `--branch`, `--base-branch`, `--base-commit`, `--agent-state-path`, `--purpose`). Handoffs must still carry worktree path, branch, base/HEAD commit, and git status. `worktree-audit --require-identity` verifies that every non-primary worktree has a matching registry record; `--identity-root` narrows the scope to the project worktree root, and detached worktrees match by `worktree_path` only.
 
 ### Directory layout
 
