@@ -59,6 +59,7 @@ const FAKE_DSH_BODY = [
   "  emit({ type: 'session', sessionId, cwd: process.cwd() });",
   "  emit({ type: 'status', phase: 'turn_start', turn: 1 });",
   "  emit({ type: 'text', text: 'answer for ' + sessionId });",
+  "  if (mode === 'no-final') return;",
   "  emit({ type: 'final', text: 'answer for ' + sessionId });",
   "});",
 ].join("\n");
@@ -514,4 +515,66 @@ test("stopping drains active lanes, blocks queued work and preserves later due s
     assert.equal(item.run_id, null);
     assert.equal(item.error.code, "ERR_BATCH_STOPPED");
   }
+});
+
+for (const [mode, missingJournal] of [["no-final", false], ["no-final", true], ["success", true]]) {
+  test(`stop distinguishes ${mode} from queued work (missing journal: ${missingJournal})`, async (t) => {
+    const root = mkProject();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    seedAgent(root);
+    const { dispatchBatch } = require("../../lib/agents/batch-dispatch");
+    const batchId = "B-stop-observation";
+    const dir = path.join(root, ".agent", "runtime", "dispatch");
+    fs.mkdirSync(dir, { recursive: true });
+    // Block only the aggregate journal. Per-run and schedule records can still be written.
+    if (missingJournal) fs.writeFileSync(path.join(dir, batchId), "occupied");
+    fs.writeFileSync(path.join(root, "tasks.json"), JSON.stringify(["secret-one", "secret-two"].map((label) =>
+      ({ label, task: label, agent_id: "dsh:worker", session_id: "private-session" }))));
+    scheduler.writeSchedule(root, scheduler.validateSchedule({
+      id: "drain", agent_id: "dsh:worker", tasks_file: "tasks.json", every: "1h", concurrency: 1,
+    }));
+    const controller = new AbortController();
+    const tick = await withEnvAsync({ DSH_BIN: fakeDshPath(), FAKE_DSH_MODE: mode }, async () => {
+      const pending = scheduler.tick({
+        projectRoot: root, signal: controller.signal,
+        dispatchBatch: (options) => dispatchBatch({ ...options, batchId }),
+      });
+      controller.abort();
+      return pending;
+    });
+    const run = tick.results[0];
+    assert.equal(run.status, "partial");
+    const ok = mode === "success";
+    assert.equal(run.counts.blocked, ok ? 1 : 2);
+    assert.equal(run.counts.ok, ok ? 1 : 0);
+    const expected = {
+      journal_error: missingJournal ? "ERR_BATCH_JOURNAL_WRITE" : null,
+      reported_ok: ok ? [1] : [], verify_effect: ok ? [] : [1], not_started: [2],
+    };
+    assert.deepEqual(run.reconciliation, expected);
+    const saved = fs.readFileSync(run.run_record, "utf8");
+    assert.deepEqual(JSON.parse(saved).reconciliation, expected);
+    assert.doesNotMatch(saved, /private-session|secret-one|secret-two|answer for/);
+    assert.equal(fs.existsSync(path.join(dir, batchId, "batch.json")), !missingJournal);
+    assert.equal((await scheduler.tick({ projectRoot: root })).counts.ran, 0);
+  });
+}
+
+test("schedule CLI reports an unavailable batch journal and preserves the failure exit", (t) => {
+  const root = mkProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, ".agent", "runtime"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".agent", "runtime", "dispatch"), "occupied");
+  scheduler.writeSchedule(root, scheduler.validateSchedule({
+    id: "unavailable", agent_id: "dsh:missing", task: "private-task", every: "1h",
+  }));
+  const cli = runCli(["schedule", "daemon", "--once", "--project", root]);
+  assert.equal(cli.status, 3);
+  assert.match(cli.stdout, /ERR_BATCH_JOURNAL_WRITE/);
+  assert.doesNotMatch(cli.stdout, /private-task/);
+  const tasks = path.join(root, "tasks.json");
+  fs.writeFileSync(tasks, JSON.stringify([{ agent_id: "dsh:missing", task: "private-task" }]));
+  const batch = runCli(["agent", "dispatch-batch", "--tasks", tasks, "--project", root]);
+  assert.equal(batch.status, 3);
+  assert.match(batch.stdout, /ERR_BATCH_JOURNAL_WRITE/);
 });
