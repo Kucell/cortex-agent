@@ -258,3 +258,72 @@ for (const lang of ["en", "zh"]) {
     assert.equal(execute(release).waitpoint.status, "released");
   });
 }
+
+test("manual Decision and Waitpoint retain the same task, resource and provenance after release", (t) => {
+  // Disposable local records only. Labels are not identity or execution authority.
+  const project = createProject();
+  t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+  const task = "T-FIXTURE";
+  const resource = "task:" + task + "@sha256:" + "a".repeat(64);
+  const expires = new Date(Date.now() + 3600000).toISOString();
+  function write(args) {
+    const result = run(project, project, args);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+  }
+  function read(dir, id) {
+    return JSON.parse(fs.readFileSync(path.join(project, ".agent", dir, id + ".json"), "utf8"));
+  }
+  write([
+    "decisions", "request", "--decision-id", "D-FIXTURE", "--gate", "user",
+    "--type", "approval", "--requested-by", "fixture", "--prompt", "Local field test",
+    "--gate-action", "external_side_effect", "--options", '["approve","reject"]',
+    "--resource-ref", resource, "--task-id", task,
+  ]);
+  write([
+    "waitpoints", "create", "--waitpoint-id", "WP-FIXTURE", "--gate", "user",
+    "--owner-workflow", "/continuation", "--reason", "Local field test",
+    "--action", "external_side_effect", "--resource-ref", resource, "--decision-id", "D-FIXTURE",
+    "--expires-at", expires, "--task-id", task, "--task-id", task,
+  ]);
+  assert.equal(read("waitpoints", "WP-FIXTURE").status, "blocked");
+  write([
+    "decisions", "resolve", "--decision-id", "D-FIXTURE", "--gate", "user",
+    "--status", "approved", "--selected-option", "approve", "--resolved-by", "interactive-user",
+  ]);
+  assert.equal(read("waitpoints", "WP-FIXTURE").status, "blocked");
+  write([
+    "waitpoints", "release", "--waitpoint-id", "WP-FIXTURE", "--gate", "owner",
+    "--owner-workflow", "/continuation", "--released-by", "/continuation", "--decision-id", "D-FIXTURE",
+  ]);
+  const d = read("decisions", "D-FIXTURE");
+  const w = read("waitpoints", "WP-FIXTURE");
+  assert.equal(d.status, "approved");
+  assert.equal(d.selected_option, "approve");
+  assert.equal(d.workflow_gate, "user");
+  assert.equal(d.resolved_by, "interactive-user");
+  assert.equal(w.status, "released");
+  assert.equal(w.workflow_gate, "owner");
+  assert.equal(w.owner_workflow, "/continuation");
+  assert.equal(w.released_by, "/continuation");
+  assert.equal(w.decision_id, d.decision_id);
+  assert.equal(w.expires_at, expires);
+  assert.ok(Date.parse(w.released_at) < Date.parse(expires));
+  for (const record of [d, w]) {
+    assert.equal(record.gate.action, "external_side_effect");
+    assert.equal(record.gate.resource_ref, resource);
+    assert.deepEqual(record.relations.task_ids, [task]);
+  }
+});
+
+test("waitpoint task relations reject a missing value before any write", (t) => {
+  const project = createProject();
+  t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+  const result = run(project, project, [
+    "waitpoints", "create", "--waitpoint-id", "WP-INVALID", "--gate", "user",
+    "--owner-workflow", "/fixture", "--reason", "Local field test",
+    "--action", "architecture", "--resource-ref", "task:T-FIXTURE", "--task-id",
+  ]);
+  assert.notEqual(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).error.code, "INVALID_WAITPOINT_RELATIONS");
+  assert.deepEqual(fs.readdirSync(path.join(project, ".agent", "waitpoints")), []);
+});

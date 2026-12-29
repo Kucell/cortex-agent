@@ -821,8 +821,9 @@ function emptyRelations() {
   return { task_ids: [], mission_ids: [], run_ids: [], queue_ids: [], session_ids: [], artifact_refs: [], worktree_paths: [] };
 }
 
+const TASK_RELATION_FLAG = ["--task-id", "task_ids"];
 const DECISION_RELATION_FLAGS = [
-  ["--task-id", "task_ids"],
+  TASK_RELATION_FLAG,
   ["--mission-id", "mission_ids"],
   ["--run-id", "run_ids"],
   ["--queue-id", "queue_ids"],
@@ -831,15 +832,15 @@ const DECISION_RELATION_FLAGS = [
   ["--worktree-path", "worktree_paths"],
 ];
 
-function requestedDecisionRelations(existing) {
+function requestedRelations(existing, flags, errorCode) {
   const relations = existing && typeof existing === "object" ? { ...emptyRelations(), ...existing } : emptyRelations();
-  for (const [flag, field] of DECISION_RELATION_FLAGS) {
+  for (const [flag, field] of flags) {
     const values = [];
     for (let index = 0; index < args.length; index += 1) {
       if (args[index] !== flag) continue;
       const value = args[index + 1];
       if (typeof value !== "string" || !value.trim() || value.startsWith("--")) {
-        fail("invalid_decision_relations", `${flag} requires a non-empty value.`);
+        fail(errorCode, `${flag} requires a non-empty value.`);
       }
       values.push(value.trim());
       index += 1;
@@ -988,7 +989,7 @@ function requestDecision() {
     fail("decision_already_open", `Decision ${decisionId} is still open; resolve or supersede it first.`);
   }
   const timestamp = nowIso();
-  const relations = requestedDecisionRelations(existing.relations);
+  const relations = requestedRelations(existing.relations, DECISION_RELATION_FLAGS, "invalid_decision_relations");
   const next = {
     schema_version: 1,
     decision_id: decisionId,
@@ -1262,7 +1263,7 @@ function createWaitpoint() {
   const file = waitpointFile(waitpointId);
   const existing = readJson(file) || {};
   const timestamp = nowIso();
-  const relations = existing.relations && typeof existing.relations === "object" ? existing.relations : emptyRelations();
+  const relations = requestedRelations(existing.relations, [TASK_RELATION_FLAG], "invalid_waitpoint_relations");
   const next = {
     schema_version: 1,
     waitpoint_id: waitpointId,
