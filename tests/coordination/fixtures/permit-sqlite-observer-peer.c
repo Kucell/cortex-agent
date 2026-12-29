@@ -185,6 +185,7 @@ int main(int argc, char **argv) {
     if (is_mode("closed-fd")) { base = dup(3); assert(base >= 0); checked(close(base)); }
     pid_t racer = -1;
     long race_swaps = 0;
+    int held_unknown = 0;
     /* The exchange counter lives in shared memory: the racer counts every
      * completed exchange exactly, and the parent reads the final value after
      * the racer is stopped. A pipe would only carry the bytes that happened to
@@ -194,9 +195,22 @@ int main(int argc, char **argv) {
     assert(swap_counter != MAP_FAILED);
     *swap_counter = 0;
     if (is_mode("race")) {
+        /* Hold one real replacement for a separate, deterministic refusal.
+         * The following 300 observations remain entirely unscheduled. */
+        int ready[2], resume[2];
+        checked(pipe(ready)); checked(pipe(resume));
+        const pid_t parent = getpid();
         racer = fork(); assert(racer >= 0);
         if (!racer) {
-            for (;;) {
+            checked(close(ready[0])); checked(close(resume[1]));
+            checked(renameat(3, db_name, 3, "parked"));
+            checked(renameat(3, "replacement.sqlite", 3, db_name));
+            char token;
+            if (write(ready[1], "x", 1) != 1 || read(resume[0], &token, 1) != 1) _exit(92);
+            checked(close(ready[1])); checked(close(resume[0]));
+            checked(renameat(3, db_name, 3, "replacement.sqlite"));
+            checked(renameat(3, "parked", 3, db_name));
+            while (getppid() == parent) {
                 checked(renameat(3, db_name, 3, "parked"));
                 checked(renameat(3, "replacement.sqlite", 3, db_name));
                 checked(renameat(3, db_name, 3, "replacement.sqlite"));
@@ -207,7 +221,18 @@ int main(int argc, char **argv) {
                  * an observer that refused every replacement. */
                 (*swap_counter)++;
             }
+            _exit(0);
         }
+        checked(close(ready[1])); checked(close(resume[0]));
+        char token;
+        assert(read(ready[0], &token, 1) == 1);
+        struct pso_result held;
+        int held_rc = pso_observe_at(base, db_name, directory, expected, &held);
+        held_unknown = held_rc == -1 && held.state == PSO_IDENTITY_UNKNOWN;
+        assert(held.blocked && !held.execution_authorized && held.snapshot_unproven && held.path_binding_unproven);
+        assert(!held.header_valid && !held.page_size && !held.user_version && !bytes_read && !read_count);
+        assert(write(resume[1], "x", 1) == 1);
+        checked(close(ready[0])); checked(close(resume[1]));
         /* The race has to be running before the observation loop starts. The
          * wait is bounded: a racer that cannot exchange at all must be
          * reported as a race that never ran, not wedge the whole case. */
@@ -223,6 +248,10 @@ int main(int argc, char **argv) {
     for (int i = 0; i < iterations; i++) {
         memset(seen_close, 0, sizeof(seen_close)); opened = -1;
         rc = pso_observe_at(base, is_mode("null-name") ? NULL : db_name, directory, expected, &result);
+        if (racer > 0) {
+            if (rc == 0) assert(result.state == PSO_MISSING || result.state == PSO_OBSERVED);
+            else assert(rc == -1 && result.format == PSO_FORMAT_UNPROVEN);
+        }
         if (rc) unknown++;
         assert(result.blocked && !result.execution_authorized && result.snapshot_unproven && result.path_binding_unproven);
         if (rc) assert(!result.header_valid && !result.page_size && !result.user_version);
@@ -238,10 +267,10 @@ int main(int argc, char **argv) {
     assert(original.st_dev == final.st_dev && original.st_ino == final.st_ino);
     printf("{\"rc\":%d,\"state\":%d,\"format\":%d,\"headerValid\":%d,\"version\":%d,\"pageSize\":%u,\"raceSwaps\":%ld,"
            "\"sidecars\":[%d,%d,%d],\"cleanupUnknown\":%d,\"opens\":%d,\"stats\":%d,\"reads\":%d,"
-           "\"bytesRead\":%d,\"wrongReads\":%d,\"changedHeaderRead\":%d,\"closes\":%d,\"iterations\":%d,\"unknown\":%d,"
+           "\"bytesRead\":%d,\"wrongReads\":%d,\"changedHeaderRead\":%d,\"closes\":%d,\"iterations\":%d,\"unknown\":%d,\"heldUnknown\":%d,"
            "\"blocked\":true,\"executionAuthorized\":false,\"snapshotUnproven\":true,\"pathBindingUnproven\":true}\n",
            rc, result.state, result.format, result.header_valid, result.user_version, result.page_size, race_swaps,
            result.sidecars[0], result.sidecars[1], result.sidecars[2], result.cleanup_unknown,
-           open_count, stat_count, read_count, bytes_read, wrong_reads, changed_header_read, close_count, iterations, unknown);
+           open_count, stat_count, read_count, bytes_read, wrong_reads, changed_header_read, close_count, iterations, unknown, held_unknown);
     return 0;
 }

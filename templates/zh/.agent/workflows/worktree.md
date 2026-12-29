@@ -100,8 +100,8 @@ ln -s "$(pwd)/.agent" ../<repo>-worktrees/<task-id>/.agent
 test -L .agent && readlink .agent
 ```
 
-3. 记录 `base_branch`、`base_commit`、`branch`、`worktree_path`、`agent_state_path`。
-4. 在 registry 中 check-in：
+3. 确认 `base_branch`、`base_commit`、`branch`、`worktree_path`、`agent_state_path` 与 `purpose`（一句话说明这个分支要完成什么）。
+4. 在 registry 中 check-in，并把工作树身份一并写入：
 
 ```bash
 node .agent/registry/scripts/agent-registry.js check-in \
@@ -109,8 +109,16 @@ node .agent/registry/scripts/agent-registry.js check-in \
   --role <role> \
   --model <model> \
   --task-id <task-id> \
-  --owned-files <paths>
+  --owned-files <paths> \
+  --worktree-path <worktree_path> \
+  --branch <branch> \
+  --base-branch <base-branch> \
+  --base-commit <base-commit> \
+  --agent-state-path <agent_state_path> \
+  --purpose "<该分支的目标>"
 ```
+
+`check-in` 会把这些字段持久化到 `.agent/registry/agents.json`；同一 agent 再次 check-in 时省略这些参数不会清除已记录值。创建完成后运行 `node .agent/skills/worktree-audit/scripts/index.js --require-identity`，确认非主 worktree 都已有匹配的 `worktree_path` + `branch` 记录。使用自定义 worktree 根时加 `--identity-root "$CORTEX_WORKTREE_ROOT"`，只校验该范围内的 worktree；detached worktree 只需 `worktree_path` 匹配。
 
 5. 获取任务锁：
 
@@ -301,16 +309,18 @@ git:<repository>#integrate:<source-branch>@<source-head>-><target-branch>@<targe
 ```bash
 cortex-agent decisions request --project . \
   --decision-id D-worktree-<task-id>-<source-short-sha>-<target-short-sha>-<resource-digest8> \
-  --gate worktree \
+  --gate mission \
   --type merge \
   --requested-by worktree-coordinator \
+  --task-id "<task-id>" \
   --prompt "Approve this exact worktree merge?" \
-  --action merge \
+  --gate-action merge \
+  --options '["approve","reject"]' \
   --resource-ref "<resource-ref>"
 
 cortex-agent waitpoints create --project . \
   --waitpoint-id WP-worktree-<task-id>-<source-short-sha>-<target-short-sha>-<resource-digest8> \
-  --gate worktree \
+  --gate mission \
   --owner-workflow /worktree \
   --reason "Exact commits and integration strategy require user approval" \
   --action merge \
@@ -409,7 +419,7 @@ git diff --check
 `/worktree merge` 必须在合并策略与精确资源所有权的 Checkpoint 待批准时通过 decisions / waitpoints gate：
 
 - 支持的 integration strategy：`fast-forward`、`squash`、`local-merge`、`pr-handoff`，每次合并必须记录 `#strategy:<integration-strategy>#digest:<resource-digest>` 作为资源指纹。
-- 合并前 `decisions request --gate mission --type approval --gate-action merge --resource-ref merge:<task-id>@<resource-digest>` 创建 open Decision，并立即 `waitpoints create --owner-workflow /worktree --reason "Merge approval required" --action merge --resource-ref merge:<task-id>@<resource-digest>`。
+- 使用上文完整的 `--type merge` 示例创建 Decision 与 Waitpoint，两者使用同一份精确的 Git 资源指纹。任务关联仅用于 Checkpoint 展示，合并批准不授予任务派发权限。
 - `waitpoints release --gate owner` 只能消费 matching approved Decision。
 - 单任务（single-task）合并：必须显式 lock + handoff，避免多任务并发合并导致资源所有权漂移；其余策略仅作为 fallback。
 - Checkpoint 状态挂在 Decision 的 `relations.task_ids` 上，pending approval 时标记 `Checkpoint`，用户批准后才进入合并步骤。

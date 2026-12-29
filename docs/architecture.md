@@ -2,6 +2,10 @@
 
 本文档描述 Cortex Agent 当前的整体架构、知识分层、Sub-agent 角色，以及主要工作流的协作方式。
 
+## 受控连续开发的版本边界
+
+当前 v1.16.0 提供只读建议和受控手动执行的基础能力。v1.16.1 专注兼容回归。v1.17.0 的[自动化架构提案](architecture/continuous-development.md)在现有治理模型上增加真实宿主执行、逐项独立验收及异常恢复。适用范围见[验收矩阵](validation/continuous-development.md)。设计评审不改变运行时默认行为。
+
 ---
 
 ## 一、整体架构

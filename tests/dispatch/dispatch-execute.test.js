@@ -304,3 +304,24 @@ test("VC-031-002-03 executeDispatch accepts minimax (happy path validation)", ()
     assert.equal(result.run.host_profile_ref, "H-minimax");
   } finally { rmProject(root); }
 });
+test('merge approvals linked for checkpoints cannot authorize task dispatch', () => {
+  for (const [type, action] of [['merge', 'merge'], ['approval', 'merge'], ['merge', 'architecture']]) {
+    const root = mkProject();
+    try {
+      const args = baseArgs(root);
+      seedApproval(root, args.taskId);
+      const file = path.join(root, '.agent/decisions/D-M013-EXEC.json');
+      const decision = JSON.parse(fs.readFileSync(file, 'utf8'));
+      decision.type = type;
+      decision.gate.action = action;
+      fs.writeFileSync(file, JSON.stringify(decision));
+      fs.writeFileSync(path.join(root, '.agent/waitpoints/WP-MERGE.json'),
+        JSON.stringify({ status: 'released', decision_id: decision.decision_id }));
+      assert.throws(() => dispatchExecute.executeDispatch(args), { code: 'ERR_TASK_NOT_APPROVED' });
+      assert.ok(!fs.existsSync(path.join(root, '.agent-runtime/dispatch/idempotency', args.idempotencyKey + '.json')));
+      assert.deepEqual(fs.readdirSync(path.join(root, '.agent-runtime/coordination/leases')), []);
+      seedApproval(root, args.taskId, 'D-Z-SEPARATE');
+      assert.equal(dispatchExecute.executeDispatch(args).approval.decision_id, 'D-Z-SEPARATE');
+    } finally { rmProject(root); }
+  }
+});

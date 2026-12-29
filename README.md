@@ -6,7 +6,7 @@
 
 Cortex 管理的是**项目生命周期**，而不是某一次 Agent 会话的生命周期。Agent、设备、Cloud Sandbox 和聊天会话都可以是临时的；Task / Mission / Decision / Waitpoint / Queue / Lock / Handoff / Evidence 等治理事实必须保持持久、可恢复、可审计，并在并发写入时 fail closed。
 
-> **1.16.0 建议型（advisor-only）候选范围，尚未发布**：本版交付只读 next-action 差距报告、建议计划草案、默认关闭的归档提案队列，以及升级保留与安全边界修复。公开 `dispatch dry-run` 仅提供只读预览；`dispatch execute`、`dispatch <task-id>`、`daemon` 和 `trigger` 继续为 Phase 0 stub，建议与 review receipt 均不授予执行权限。真实 L3 自主执行、Owner authority 与 AIHost 验收将在后续 **1.16.x** 按独立门槛逐步交付；formal28 是后续 L3 启用验收，不能把其全部未完成项当作本版建议型范围的前置条件。本版仍须完成对应候选验证及独立发布授权。
+发布状态、兼容范围与路线图见 [docs/release-status.md](docs/release-status.md)。
 
 ## Remote & Detached Governance
 
@@ -499,6 +499,7 @@ node .agent/plugins/graphify/scripts/extract-subgraph.js \
 | :--- | :--- |
 | [docs/getting-started.md](docs/getting-started.md) | CLI 命令参考、新项目/已有项目完整接入流程 |
 | [docs/releasing.md](docs/releasing.md) | npm Trusted Publishing / OIDC 发布工作流、版本/tag、失败重试与发布证据 |
+| [docs/release-status.md](docs/release-status.md) | 当前发布版本、兼容范围、验证边界与路线图入口 |
 | [docs/workflows.md](docs/workflows.md) | 全部工作流命令、完整开发链路图、/ship 状态机 |
 | [docs/sub-agents.md](docs/sub-agents.md) | Sub-agent 架构图、技能映射、输出契约、路由配置 |
 | [docs/platform-integration.md](docs/platform-integration.md) | 11 平台集成方式、Claude Code 插件安装 |

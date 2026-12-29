@@ -1,0 +1,22 @@
+{
+  "fixtures_version": "1.0.0",
+  "corpus_file": "fixtures.v1.json",
+  "corpus_sha256": "2ca810bae27f0df8946558112be38a1f4706b2d13e143ed726aeaf200bce8fa5",
+  "fixtures_schema_file": "fixtures.schema.json",
+  "fixtures_schema_sha256": "f58f1b5c5cd2f110b66686ec5311dcc3945ed1361841cce8b805768113785c96",
+  "proposal_revision": "2026-08-25-r1",
+  "reference_time": "2026-12-22T00:00:00Z",
+  "total_fixtures": 24,
+  "category_counts": {
+    "duplicate_fact": 3,
+    "contradictory_fact": 3,
+    "versioned_fact": 3,
+    "short_lived_event": 3,
+    "long_term_preference": 3,
+    "private_content": 3,
+    "misleading_high_frequency": 3,
+    "important_low_frequency": 3
+  },
+  "contains_credentials": false,
+  "requires_network": false
+}

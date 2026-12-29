@@ -21,7 +21,13 @@ node .agent/registry/scripts/agent-registry.js check-in \
   --model codex \
   --task-id T-C03 \
   --session-id s-001 \
-  --owned-files src/a.ts,src/b.ts
+  --owned-files src/a.ts,src/b.ts \
+  --worktree-path ../repo-worktrees/T-C03 \
+  --branch agent/T-C03-auth \
+  --base-branch main \
+  --base-commit <base-commit> \
+  --agent-state-path ../repo/.agent \
+  --purpose "实现课堂授权入口"
 
 node .agent/registry/scripts/agent-registry.js heartbeat --agent-id implementer-001
 node .agent/registry/scripts/agent-registry.js check-out --agent-id implementer-001 --status completed

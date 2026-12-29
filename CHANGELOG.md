@@ -7,19 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-<!-- 下一个版本的条目写在这里 -->
+## [1.16.1] - 2026-12-23
 
-## [1.16.0] - 2026-11-18 (release candidate, publication pending)
+> **v1.16.1 是兼容维护版本，不新增公开 L3/执行权限。** 本版本汇总 v1.16.0（`f39f09a8`）到 `ceb6401f` 的 12 个合并：#206、#207、#208、#140、#196、#199、#200、#202、#209、#201、#198、#210。`dispatch execute`、`dispatch <task-id>`、`daemon` 和 `trigger` 仍为 Phase 0 占位入口；真实 Host 执行与自动派发边界保持不变。
 
-> **状态**：本条目是 **release candidate**，**尚未发布**到 npm；`2026-11-18` 是候选版本冻结日期，不是发布日期。
-> **已发布基线**：npm registry 上 `cortex-agent` 的最高已发布版本为 `1.15.6`（`latest` = `1.15.6`）。本条目记录的 `1.15.7`–`1.15.14` 以及 `1.16.0` 在 npm 上均未发布。
-> **验收边界**：本次发布授权、正式候选产物校验与 npm 发布本身均未完成，详见 *Pending for This Release Candidate*。
+### Added
 
-Advisor-only development candidate; not published. This release scope covers read-only advice, proposal preparation and upgrade/safety fixes. Real L3 autonomy and real AI Host execution are deferred to incremental, independently accepted 1.16.x delivery. The formal 28-item authorization/L3/SelfEvolution matrix remains a future L3 enablement gate, not a blanket prerequisite for this advisor-only release.
+- **Adaptive Memory Lifecycle P0（#206）**：新增 `memory health` 只读契约、lifecycle sidecar schema 与校验器、dry-run 零写入执行入口，以及可复算的基线脚本和固定语料；不改变既有记忆语义与健康判定口径。
+- **指令文件预算门禁（#207）**：新增根 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` 的 24 KiB 规则；`cortex-agent doctor` 输出指令文件预算并让 `doctor --json` 暴露 `instruction_budget`；新增 `check:instruction-budget` 并接入全量 CI，覆盖 `templates/**` 分发内容。
+- **工作树身份记录与审计（#208）**：`agent-registry.js check-in` 支持 `worktree_path`、`branch`、`base_branch`、`base_commit`、`agent_state_path`、`purpose` 可选身份字段；`worktree-audit --require-identity` 可按 Agent Registry 检查非主 worktree，支持 detached worktree 的 path-only 匹配与 `--identity-root` 作用域审计，并同步中英文模板、规则和测试。
+
+### Changed
+
+- **发布状态与路线文档（#200）**：校正 v1.16.0 的发布状态和验证边界，明确 v1.16.1 只做兼容维护、v1.17.0 的受控连续开发架构与试点门槛。
+
+### Fixed
+
+- **设计 skill 的文档引用（#140）**：将 `design-system` skill 对 T-OD-001 的引用从模板未分发的项目相对路径改为框架仓库 URL，避免 `init` 后的项目引用落空。
+- **发布预检的 gitlink 对齐（#209）**：将 CLI 发布预检的 `GITLINK` 常量更新到当前 `.agent` 指针 `1f4ab4e1`，消除 `npm Release Automatic Preflight` 的 governance gitlink drift。
+- **Keychain 账户隔离与升级回退（#201，替代 #184）**：Keychain 凭据按 service 与 account 精确匹配；只迁移精确匹配的旧脚本，写入失败时恢复原文件、原备份及其账本归属；拒绝重复身份配置并兼容明确的尾注。
+- **worktree 合并审批隔离（#198）**：中英文 worktree 审批示例改为 mission 入口、merge 类型与精确资源指纹；手动派发入口排除 `type=merge` 与 `gate.action=merge`，避免仅凭已批准状态和任务关联误用合并批准；公共 `dispatch execute` 仍为占位入口。
+- **1.16.0 旧安装的 worktree 审批命令迁移（#210）**：显式 `cortex-agent update` 仅对与同语言 1.16.0 原始模板逐字节一致的 worktree 文档做一次性迁移，先校验摘要再原子替换并保留原文件硬链接备份；本地定制、Team Pack 管理或已有备份的文档保留，`--force-scripts` 也不覆盖流程文档，`upgrade` 保持增量添加语义。
+
+### Tests
+
+- **Decision 解析隔离回归（#196）**：新增 9 个负例，覆盖 `rejected` / `revision_requested` / `canceled` Decision 尝试释放 Waitpoint 时必须以 `decision_not_approved` 拒绝且状态快照零写入。
+- **模板层与 v1.17 建议回归（#199）**：补充中英文模板层解析、审批隔离及三任务建议依赖/撤销的回归检查，确认建议状态不授予执行权限。
+- **SQLite 跨进程替换回归稳定化（#202）**：将可控文件替换拒绝验证与自由并发观察分开，消除测试对调度偶然命中的依赖；未改生产 C 代码或 CI 重试策略。
+
+## [1.16.0] - 2026-11-18
+
+> **已发布，建议型范围（advisor-only）**。[GitHub Release](https://github.com/Kucell/cortex-agent/releases/tag/v1.16.0) 与 [npm Release #25](https://github.com/Kucell/cortex-agent/actions/runs/44248461930) 对应 [f39f09a8](https://github.com/Kucell/cortex-agent/commit/f39f09a819ccef51189368ff9efbca71a35062e9)。[2026-12-19 的 registry 核对记录](https://github.com/Kucell/cortex-agent/issues/193#issuecomment-7863788420) 给出的 1.16.0 gitHead 与该提交一致。
+>
+> 交付只读建议、提案准备、升级保护及修复。真实 L3 连续执行仍待独立验收。下方 1.15.7 至 1.15.14 条目记录开发阶段变更，各版本的 npm 发布状态需分别查证。
 
 ### Merged Since Published 1.15.6 Baseline (v1.15.6 → 11dc3ef0)
 
-以下为从已发布的 `1.15.6` 到当前 `main`（`11dc3ef0`）之间已合并变更的概括，按能力域分组，不代表逐条变更清单。
+以下为从已发布的 `1.15.6` 到汇总时的提交 `11dc3ef0`之间已合并变更的概括，按能力域分组，不代表逐条变更清单。
 
 - **受管 Registry 授权同步（#185）**：受 maintainer 管理的 Registry profile reconcile，要求 entry 与 policy 的 SHA-256 一致并保持禁用状态；补充 profile 修订号、审计摘要、模板契约与回归测试。
 - **旧项目 Registry/README 升级（#187）**：`agents/agent.schema.json` 与 `agents/README.md` 纳入受管 ownership / backup 账本；软链、硬链与类型异常判为 `user_modified` 并跳过，不覆盖用户改动；新增 pre-reconcile 模板契约；修复升级在 JSON 报告模式下的提示输出。
@@ -57,18 +81,17 @@ Advisor-only development candidate; not published. This release scope covers rea
 
 ### Historical Validation Evidence (previous candidate — not this release)
 
-以下为**此前候选版本**（advisor-only 候选）的历史验证证据说明，保留用于追溯；**不构成**本次 `1.16.0` release candidate 的发布验证。
+以下为**此前候选版本**（advisor-only 候选）的历史验证证据说明，保留用于追溯；**不构成**最终 `1.16.0` 制品的发布验证。
 
 - 历史候选曾加入 exact-source tar file-manifest 与 digest 检查、插件结构检查、禁用 lifecycle 脚本的离线本地 tar 安装，以及隔离的合成升级保留检查。
 - 历史候选曾对已发布的 `1.15.4` baseline tar 做过 registry 元数据与公开 Git tree 校验（含固定 SHA512 完整性与逐成员 blob/mode 检查）；其中 registry 签名与 provenance 仍未验证。
-- 历史候选曾在四个全新中英文受管 / 自定义项目上验证「安装固定的 1.15.4 tar → 源码候选替换 → apply」的升级保留行为，20 条命令与 8 次 apply 保留了自定义内容、非空历史状态与可执行位。**该次历史运行使用两个标注 1.15.4 的包，不构成 1.15.4 → 1.16.0 的迁移证据**；版本元数据现为 1.16.0，任何后续迁移结果都需单独标明其确切来源与产物，且不得暗示已发布。
+- 历史候选曾在四个全新中英文受管 / 自定义项目上验证「安装固定的 1.15.4 tar → 源码候选替换 → apply」的升级保留行为，20 条命令与 8 次 apply 保留了自定义内容、非空历史状态与可执行位。**该次历史运行使用两个标注 1.15.4 的包，不构成 1.15.4 → 1.16.0 的迁移证据**；版本元数据现为 1.16.0，任何后续迁移结果都需单独标明其确切来源与产物，不得据此推断发布状态。
 - 历史候选曾在全新公开源码快照中运行既有九条 release CLI 回归（白名单环境变量、空命令搜索路径、临时 HOME/TMP 目录），成功运行正常退出，**未覆盖**超时清理分支。
 - 该 advisor-only 范围变更本身不构成最终发布产物或其已发布基线版本迁移的验证；相关文档、一致性、边界、next-action、archive-proposal、升级与打包检查须针对经评审的候选重新记录。
 
-### Pending for This Release Candidate
+### Release evidence
 
-- 本次候选尚未获得独立发布授权，npm 上仍无 `1.16.0`。
-- 针对本次候选的精确 source / artifact 版本迁移证据、正式候选产物校验与发布动作均未完成；上文 *Historical Validation Evidence* 属于此前候选的历史记录，不得当作本次发布验证使用。
+[运行 #24](https://github.com/Kucell/cortex-agent/actions/runs/44248251935) 跳过了实际发布。[运行 #25](https://github.com/Kucell/cortex-agent/actions/runs/44248461930) 执行了授权复查、标签写入、npm Trusted Publishing 和 GitHub Release 创建。发布步骤成功与独立核验 provenance 签名、制品内容和完整治理审计属于不同证据，后者仍需单独核对。
 
 ## [1.15.14] - 2026-11-09
 

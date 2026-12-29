@@ -483,3 +483,43 @@ for (const mode of ["M0","M1"]) {
   assert.ok(first(f).blocking_reasons.includes("local_executor_unproven"));
  });
 }
+
+// Consecutive read-only observations, with no Host or dispatch.
+test("a three-task chain advances advice only after verified predecessor evidence", () => {
+  const input = fixture();
+  const rows = input.sources.tasks.records;
+  const ids = ["T-001", "T-002", "T-003"];
+  for (let i = 1; i < ids.length; i++) {
+    const id = ids[i];
+    const resource = "task:" + id + "@plan-" + (i + 1);
+    const digest = "sha256:plan-" + (i + 1);
+    rows.push(task(id, { dependencies: [ids[i - 1]], approval_resource_ref: resource, plan_digest: digest }));
+    for (const name of ["decisions", "waitpoints", "ci", "reviews"]) {
+      const records = input.sources[name].records;
+      const row = { ...records[0], task_ref: id, source_ref: sid(name + "/" + id) };
+      if (name === "decisions" || name === "waitpoints") {
+        Object.assign(row, { decision_id: "D-" + id, resource_ref: resource, plan_digest: digest });
+      }
+      records.push(row);
+    }
+  }
+  function observe(expectedReady) {
+    const report = build(input);
+    advisoryNotAuthority(report);
+    const ready = report.recommendations.filter(r => r.advice_status === "ADVICE_READY");
+    assert.deepEqual(ready.map(r => r.task_ref), expectedReady);
+    return report.recommendations;
+  }
+  for (let i = 0; i < ids.length - 1; i++) {
+    observe([ids[i]]);
+    rows[i].status = "completed";
+    const next = observe([]).find(r => r.task_ref === ids[i + 1]);
+    assert.ok(next.blocking_reasons.includes("dependency_not_verified:" + ids[i]));
+    rows[i].verification_status = "verified";
+  }
+  const last = observe([ids[2]]);
+  assert.equal(last.length, 1);
+  assert.ok(last[0].source_refs.includes(rows[1].source_ref));
+  input.sources.decisions.records[2].status = "revoked";
+  assert.equal(observe([])[0].advice_status, "BLOCKED");
+});

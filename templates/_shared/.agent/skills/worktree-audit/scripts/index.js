@@ -25,7 +25,8 @@ function parseWorktrees(raw) {
     const record = {};
     for (const line of block.split(/\r?\n/)) {
       const [key, ...rest] = line.split(" ");
-      if (key) record[key] = rest.join(" ");
+      if (key === "detached") record.detached = true;
+      else if (key) record[key] = rest.join(" ");
     }
     return record;
   });
@@ -69,6 +70,40 @@ function classify(files) {
   return { state: "owner_action_required", reasons, next_action: "Record an explicit owner decision: commit verified changes, create a handoff, or preserve the worktree for later recovery." };
 }
 
+function canonicalPath(value) {
+  try { return fs.realpathSync(value); } catch { return path.resolve(value); }
+}
+
+function readAgentRegistry(repo) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(repo, ".agent", "registry", "agents.json"), "utf8"));
+    return Array.isArray(parsed.agents) ? parsed.agents : [];
+  } catch {
+    return [];
+  }
+}
+
+function identityFor(worktree, isPrimary, agents, repo) {
+  if (isPrimary) return { primary: true };
+  const actual = canonicalPath(worktree.path);
+  const detached = worktree.branch === "detached";
+  const matched = agents.find((agent) => {
+    if (!agent || typeof agent.worktree_path !== "string" || !agent.worktree_path) return false;
+    if (!detached && (agent.branch || "") !== worktree.branch) return false;
+    const recorded = path.isAbsolute(agent.worktree_path)
+      ? agent.worktree_path
+      : path.resolve(repo, agent.worktree_path);
+    return canonicalPath(recorded) === actual;
+  });
+  if (!matched) return { state: "missing", agent_id: null, task_id: null, purpose: null };
+  return {
+    state: "recorded",
+    agent_id: matched.agent_id || null,
+    task_id: matched.task_id || null,
+    purpose: matched.purpose || null,
+  };
+}
+
 function inspectWorktree(record) {
   const cwd = record.worktree;
   const status = git(cwd, ["status", "--porcelain=v1", "-z"], "buffer");
@@ -88,28 +123,67 @@ function inspectWorktree(record) {
 function report(repo) {
   const listed = git(repo, ["worktree", "list", "--porcelain"]);
   if (!listed.ok) throw new Error(`Unable to list worktrees: ${listed.error}`);
+  const worktrees = parseWorktrees(listed.stdout).map(inspectWorktree);
+  const agents = readAgentRegistry(repo);
+  worktrees.forEach((worktree, index) => {
+    const identity = identityFor(worktree, index === 0, agents, repo);
+    if (identity.primary) worktree.is_primary = true;
+    else worktree.identity = identity;
+  });
   return {
     type: "worktree_dirty_audit",
     observed_at: new Date().toISOString(),
     repository: path.resolve(repo),
     read_only: true,
     note: "oldest_observed_file_mtime is filesystem evidence, not a proven dirty-state start time.",
-    worktrees: parseWorktrees(listed.stdout).map(inspectWorktree),
+    worktrees,
   };
 }
 
 function printHuman(value) {
   for (const worktree of value.worktrees) {
-    if (worktree.state === "clean") continue;
-    console.log(`${worktree.state}: ${worktree.path} (${worktree.file_count || 0} files)`);
-    for (const reason of worktree.reasons || []) console.log(`  - ${reason}`);
-    console.log(`  next: ${worktree.next_action || worktree.error}`);
+    const identityMissing = worktree.identity?.state === "missing";
+    if (worktree.state === "clean" && !identityMissing) continue;
+    if (worktree.state !== "clean") {
+      console.log(`${worktree.state}: ${worktree.path} (${worktree.file_count || 0} files)`);
+      for (const reason of worktree.reasons || []) console.log(`  - ${reason}`);
+      console.log(`  next: ${worktree.next_action || worktree.error}`);
+    }
+    if (identityMissing) {
+      console.log(`identity_missing: ${worktree.path} (${worktree.branch || "detached"})`);
+      console.log("  next: check in with --worktree-path, --branch, --base-branch, --base-commit, --agent-state-path and --purpose.");
+    }
+  }
+  if (value.identity_check && !value.identity_check.ok) {
+    console.log(`identity_check FAIL: ${value.identity_check.missing.length} worktree(s) lack a matching Agent Registry check-in.`);
   }
 }
 
+function withinRoot(candidate, root) {
+  const actual = canonicalPath(candidate);
+  const expected = canonicalPath(root);
+  return actual === expected || actual.startsWith(expected + path.sep);
+}
+
 try {
+  const requireIdentity = process.argv.includes("--require-identity");
+  const identityRoot = option("--identity-root");
+  const scopeRoot = identityRoot ? path.resolve(identityRoot) : null;
   const value = report(option("--repo", process.cwd()));
-  if (process.argv.includes("--dirty-only")) value.worktrees = value.worktrees.filter((worktree) => worktree.file_count > 0 || worktree.state === "unavailable");
+  let missingPaths = new Set();
+  if (requireIdentity) {
+    const missing = value.worktrees.filter((worktree) => worktree.identity?.state === "missing"
+      && (!scopeRoot || withinRoot(worktree.path, scopeRoot)));
+    value.identity_check = {
+      required: true,
+      ok: missing.length === 0,
+      missing: missing.map((worktree) => worktree.path),
+      scope_root: scopeRoot,
+    };
+    missingPaths = new Set(missing.map((worktree) => worktree.path));
+    if (missing.length) process.exitCode = 2;
+  }
+  if (process.argv.includes("--dirty-only")) value.worktrees = value.worktrees.filter((worktree) => worktree.file_count > 0 || worktree.state === "unavailable" || missingPaths.has(worktree.path));
   if (process.argv.includes("--json")) console.log(JSON.stringify(value, null, 2));
   else printHuman(value);
 } catch (error) {
