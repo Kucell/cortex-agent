@@ -3,8 +3,9 @@
 // P-002 G1 evidence only. These fixtures measure what Git and the existing
 // store return. They do not grant authority, run a Host or export a reader.
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const { createHash } = require("node:crypto");
+const { once } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -167,4 +168,77 @@ test("G1: Git store reads can straddle revisions and stale operation reservation
     (error) => error.code === "ERR_GOVERNANCE_REVISION_CONFLICT" && error.actual === winning.commit);
   assert.equal(store.getRevision().value, winning.commit);
   assert.deepEqual(store.readJson(key).value, { observation: 1 });
+});
+
+// Run in isolated Node processes. Only the initial revision is sent over IPC.
+// The successful writer dies after the ref update, before returning a receipt.
+function storeProcess() {
+  const [modulePath, dir, ref, key, slot] = process.argv.slice(1);
+  const store = require(modulePath).createGitGovernanceStore(dir, { ref });
+  if (slot === "read") {
+    process.stdout.write(JSON.stringify(store.readJson(key)));
+    return;
+  }
+  const before = store.getRevision();
+  process.once("message", () => {
+    try {
+      store.writeJson(key, { slot }, { expected_revision: before });
+    } catch (error) {
+      if (error.code !== "ERR_GOVERNANCE_REVISION_CONFLICT") throw error;
+      process.stdout.write(error.code);
+      process.disconnect();
+      return;
+    }
+    if (process.platform === "win32") process.exit(86);
+    process.kill(process.pid, "SIGKILL");
+  });
+  process.send(before);
+}
+
+test("G1: after a lost reply, a fresh process reads exactly one competing Git reservation", async (t) => {
+  const { dir, git, pinned, store } = fixture(t);
+  const key = "continuation/operations/contested.json";
+  const args = ["-e", "(" + storeProcess.toString() + ")()", require.resolve("../../lib/governance/git-store"),
+    dir, ref, key];
+  const writers = ["first", "second"].map((slot) => {
+    const child = spawn(process.execPath, [...args, slot], {
+      // Distinct from the successful writer's SIGKILL. A timeout must fail.
+      stdio: ["ignore", "pipe", "pipe", "ipc"], timeout: 15000, killSignal: "SIGTERM",
+    });
+    const result = { slot, output: "", errors: "" };
+    child.stdout.setEncoding("utf8").on("data", (data) => { result.output += data; });
+    child.stderr.setEncoding("utf8").on("data", (data) => { result.errors += data; });
+    const closed = once(child, "close");
+    const ready = Promise.race([once(child, "message"), closed.then(() => [])]);
+    return { child, ready, closed, result };
+  });
+
+  try {
+    // Release both writers only after they have observed the same ref.
+    const tokens = await Promise.all(writers.map((writer) => writer.ready));
+    for (const [token] of tokens) assert.deepEqual(token, pinned.revision);
+    for (const { child } of writers) child.send("write");
+    const exits = await Promise.all(writers.map((writer) => writer.closed));
+    for (const { result } of writers) assert.equal(result.errors, "");
+    const stale = exits.findIndex(([code]) => code === 0);
+    assert.notEqual(stale, -1);
+    assert.equal(writers[stale].result.output, "ERR_GOVERNANCE_REVISION_CONFLICT");
+    const winner = 1 - stale;
+    assert.deepEqual(exits[winner], process.platform === "win32" ? [86, null] : [null, "SIGKILL"]);
+    assert.equal(writers[winner].result.output, "");
+
+    const recovered = JSON.parse(execFileSync(process.execPath, [...args, "read"], {
+      encoding: "utf8", timeout: 10000,
+    }));
+    assert.deepEqual(recovered.value, { slot: writers[winner].result.slot });
+    assert.deepEqual(recovered.revision, store.getRevision());
+    assert.equal(git("rev-list", "--count", pinned.commit + ".." + ref).trim(), "1");
+    assert.equal(git("rev-parse", ref + "^").trim(), pinned.commit);
+    assert.equal(git("diff", "--name-only", pinned.commit, ref).trim(), key);
+  } finally {
+    for (const { child } of writers) {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
+    await Promise.allSettled(writers.map((writer) => writer.closed));
+  }
 });
