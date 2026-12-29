@@ -479,3 +479,39 @@ test("schedule help is side-effect free and lists every subcommand", () => {
   assert.equal(bare.status, 0);
   assert.ok(bare.stdout.includes("Usage:"));
 });
+
+test("stopping drains active lanes, blocks queued work and preserves later due schedules", async (t) => {
+  const root = mkProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  seedAgent(root);
+  fs.writeFileSync(path.join(root, "tasks.json"), JSON.stringify({
+    tasks: ["a", "b", "c", "d"].map((label) => ({ label, agent_id: "dsh:worker", task: label })),
+  }));
+  scheduler.writeSchedule(root, scheduler.validateSchedule({
+    id: "first", agent_id: "dsh:worker", tasks_file: "tasks.json", every: "1m", concurrency: 2,
+  }));
+  scheduler.writeSchedule(root, scheduler.validateSchedule({
+    id: "later", agent_id: "dsh:worker", task: "later", every: "1m",
+  }));
+  const later = scheduler.readSchedule(root, "later");
+  const controller = new AbortController();
+  const tick = await withEnvAsync({ DSH_BIN: fakeDshPath() }, async () => {
+    const pending = scheduler.tick({ projectRoot: root, signal: controller.signal });
+    // Both lanes have entered invoke() before the first await yields.
+    controller.abort();
+    return pending;
+  });
+  assert.equal(tick.counts.ran, 1);
+  assert.deepEqual(tick.results[1], { id: "later", status: "skipped", reason: "stopped" });
+  assert.deepEqual(scheduler.readSchedule(root, "later"), later);
+  const first = tick.results[0];
+  assert.equal(first.status, "partial");
+  assert.deepEqual(first.counts, { total: 4, ok: 2, blocked: 2, timeout: 0, failed: 0 });
+  const file = path.join(root, ".agent", "runtime", "dispatch", first.batch_id, "batch.json");
+  const batch = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(batch.items.map((item) => item.status), ["ok", "ok", "blocked", "blocked"]);
+  for (const item of batch.items.slice(2)) {
+    assert.equal(item.run_id, null);
+    assert.equal(item.error.code, "ERR_BATCH_STOPPED");
+  }
+});
