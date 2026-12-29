@@ -13,12 +13,14 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import selectors
 import shutil
 import signal
 import stat
 import subprocess
 import tarfile
 import tempfile
+import time
 
 def require(condition, message):
     if not condition:
@@ -74,6 +76,35 @@ def run(argv, cwd, env, expected=0, timeout=120):
     require(process.returncode == expected,
             "command failed: " + str(argv) + "\n" + stdout + "\n" + stderr)
     return stdout
+
+def observe_idle_daemon(argv, cwd, env, stop_signal, skipped):
+    """Observe an installed CLI with no IPC or in-process keepalive."""
+    process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=True)
+    output = bytearray()
+    try:
+        deadline = time.monotonic() + 20
+        with selectors.DefaultSelector() as ready:
+            ready.register(process.stdout, selectors.EVENT_READ)
+            while output.count(b"\n") < 3:
+                remaining = deadline - time.monotonic()
+                require(remaining > 0 and ready.select(remaining), "installed daemon stalled")
+                data = os.read(process.stdout.fileno(), 4096)
+                require(data, "installed daemon exited before three ticks")
+                output.extend(data)
+                require(len(output) <= 16384, "unexpected installed daemon output")
+        process.send_signal(stop_signal)
+        tail, errors = process.communicate(timeout=5)
+    except BaseException:
+        terminate_group(process)
+        raise
+    require(process.returncode == 0 and not errors, "installed daemon failed to drain cleanly")
+    lines = (output + tail).decode("utf-8").splitlines()
+    suffix = f"ran 0, skipped {skipped} (ok 0, partial 0, failed 0)"
+    require(len(lines) == 3 and all(line.startswith("tick ") and line.endswith(suffix) for line in lines),
+            "installed daemon did not stop after three idle ticks")
+    return {"ticks": len(lines), "skipped_per_tick": skipped, "signal": stop_signal.name}
 
 def snapshot(root):
     rows = {}
@@ -355,7 +386,7 @@ def main():
             home.mkdir()
             (root / "tmp").mkdir()
             return root, project, home
-        def invoke(project, home, command, expected=0, node_calls=None, use_node_path=False):
+        def invoke(project, home, command, expected=0, node_calls=None, use_node_path=False, idle=None):
             policy = {
                 "node": node, "audit": str(audit), "nodeCalls": node_calls or [],
                 "cwd": str(project.resolve()),
@@ -377,10 +408,16 @@ def main():
             }
             policy["env"] = child_env
             boundary_config.write_text(json.dumps(policy))
-            result = run([node, *command], project, child_env, expected=expected, timeout=90)
+            if idle is None:
+                result = run([node, *command], project, child_env, expected=expected, timeout=90)
+            else:
+                result = observe_idle_daemon([node, *command], project, child_env, *idle)
             events = [json.loads(line) for line in audit.read_text().splitlines()]
             require(all(row["allowed"] for row in events), "caught boundary denial")
-            observations.append({"command": command[1:], "expected_exit": expected, "actual_exit": expected})
+            observation = {"command": command[1:], "expected_exit": expected, "actual_exit": expected}
+            if idle is not None:
+                observation["idle_daemon"] = result
+            observations.append(observation)
             return result
         cli = str(installed / "bin/cli.js")
         root, project, home = fixture("read-only")
@@ -391,6 +428,18 @@ def main():
         invoke(project, home, [cli, "update", "--help"])
         invoke(project, home, [cli, "reconcile"])
         require(snapshot(root) == before, "read-only CLI changed project/HOME")
+        for skipped, stop in [(0, signal.SIGTERM), (1, signal.SIGINT)]:
+            root, project, home = fixture(f"idle-{skipped}")
+            if skipped:
+                invoke(project, home, [cli, "schedule", "add", "--id", "later", "--agent",
+                                       "dsh:unconfigured", "--task", "unused", "--every", "1d"])
+                schedule = project / ".agent/schedules/later.json"
+                entry = read_json(schedule)
+                entry["last_run_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                schedule.write_text(json.dumps(entry), encoding="utf-8")
+            before = snapshot(root)
+            invoke(project, home, [cli, "schedule", "daemon", "--interval", "1"], idle=(stop, skipped))
+            require(snapshot(root) == before, "idle schedule changed project/HOME")
         continuity = installed / "templates/_shared/.agent/skills/runtime-continuity/scripts/index.js"
         evolve = installed / evolve_path
         private_marker = "SYNTHETIC_ARCHIVE_TEXT_MUST_NOT_ENTER_PROPOSAL"
