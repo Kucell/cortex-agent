@@ -216,6 +216,26 @@ The audit reports state only and never changes Git or worktree contents.
 - `oldest_observed_file_mtime` is filesystem evidence, not a proven dirty-state start time.
 - After writes begin, the owner should produce a recoverable checkpoint within 30 minutes (a verified commit or handoff/Run journal). Without managed timestamps, report only `stale-suspected`; never mutate the worktree.
 
+### CLEANUP PLAN (read-only)
+
+Before any cleanup, run:
+
+```bash
+node .agent/skills/worktree-audit/scripts/index.js --require-clean --json
+node .agent/skills/worktree-audit/scripts/index.js --cleanup-plan --base-ref origin/main --json
+```
+
+`--require-clean` sets `clean_check.ok=false` and exits 2 when any worktree is not `clean` (including `recovery_required` or `unavailable`). `--cleanup-plan` computes `cleanup.state` for every worktree without deleting anything, with top-level `cleanup_plan.counts` and `states` path lists:
+
+- `protected`: primary/current worktree, or a worktree checked out on `main`/`master`; never auto-clean it.
+- `in_progress`: an active Agent Registry entry, an unexpired matching lock, matching handoff evidence for an open task, or an open task.
+- `owner_action_required`: dirty/unreadable worktree, no merge evidence, missing identity or task record, or unprovable task closure; the owner must resolve or archive first.
+- `cleanup_ready`: not protected, HEAD is an ancestor of the base ref, worktree is clean, the registered task is closed, and no active evidence matched.
+
+Default base ref tries `origin/main`, `main`, `origin/master`, then `master`; override with `--base-ref`. Merge evidence is Git ancestry only: a squash-merged branch is not an ancestor and stays `owner_action_required` for explicit verification, never force it. `cleanup_ready` is still a read-only candidate: require user confirmation, then run `git worktree remove` without `--force`.
+
+Dirty submodules expose expected/actual HEAD, `head_matches`, `tracked_changes`, `untracked_count`, `size_bytes`, and `newest_observed_file_mtime` in `submodules[]`. Untracked content inside `.agent` is still dirty; the owner must decide whether to archive or keep it. A submodule without tracked-file changes must not be treated as clean while it contains untracked entries.
+
 ## HANDOFF
 
 跨 worktree 交接时，先运行 `/handoff create`，并确保 Markdown 和 JSON payload 包含：

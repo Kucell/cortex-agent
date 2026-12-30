@@ -214,6 +214,26 @@ node .agent/skills/worktree-audit/scripts/index.js --dirty-only --json
 - 审计中显示的 `oldest_observed_file_mtime` 只是文件系统证据，不得当作 dirty 状态的精确开始时间。
 - 写入开始后，owner 应在 30 分钟内产生一次可恢复 checkpoint（已验证 commit 或 handoff/Run journal）。缺少受管时间戳时只报告 `stale-suspected`，不得据此自动变更工作树。
 
+### CLEANUP PLAN（只读）
+
+任何清理前先运行：
+
+```bash
+node .agent/skills/worktree-audit/scripts/index.js --require-clean --json
+node .agent/skills/worktree-audit/scripts/index.js --cleanup-plan --base-ref origin/main --json
+```
+
+`--require-clean` 在任一 worktree 非 `clean`（含 `recovery_required` / `unavailable`）时设 `clean_check.ok=false` 并退出 2；`--cleanup-plan` 为每个 worktree 计算 `cleanup.state`，不删除任何东西，并在顶层输出 `cleanup_plan.counts` 与 `states` 路径列表：
+
+- `protected`：primary/当前 worktree，或在 `main`/`master` 分支上的 worktree；不得自动清理。
+- `in_progress`：存在活跃 Agent Registry 记录、未过期匹配 lock、匹配的未关闭任务 handoff 证据，或任务未关闭。
+- `owner_action_required`：工作树脏/不可读、无合并证据、身份或任务记录缺失、无法证明任务关闭；owner 先处理或归档。
+- `cleanup_ready`：非受保护、HEAD 是 base ref 祖先、worktree clean、身份记录对应任务已关闭，且无活动证据。
+
+默认 base ref 依次尝试 `origin/main`、`main`、`origin/master`、`master`，也可用 `--base-ref` 指定。合并证据仅按 Git ancestry 判定；squash merge 的旧分支不会成为祖先，仍为 `owner_action_required`，必须人工核实，不得强制。`cleanup_ready` 也只是只读候选：仍须用户确认后手动 `git worktree remove`，不要加 `--force`。
+
+dirty 子模块会在 `submodules[]` 给出 expected/actual HEAD、`head_matches`、`tracked_changes`、`untracked_count`、`size_bytes`、`newest_observed_file_mtime`；`.agent` 内的 untracked 内容也算 dirty，必须先由 owner 决定归档或保留，不能用“子模块未修改 tracked 文件”冒充 clean。
+
 ## HANDOFF
 
 跨 worktree 交接时，先运行 `/handoff create`，并确保 Markdown 和 JSON payload 包含：
