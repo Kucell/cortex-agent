@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **worktree 清理准备度审计**：`worktree-audit` 新增 `--require-clean`（任一 worktree 不干净时退出 2）与只读 `--cleanup-plan`（`protected` / `in_progress` / `owner_action_required` / `cleanup_ready`，支持 `--base-ref`），统一结合合并祖先证据、身份与任务关闭状态、活跃 agent、未过期 lock 和 handoff 证据给出清理判定；dirty 子模块会报告 expected/actual HEAD、tracked/untracked 数量、大小和最新 mtime。该工具只做判定，不删除 worktree；squash merge 仍需人工核实。
+
 ## [1.16.1] - 2026-12-23
 
 > **v1.16.1 是兼容维护版本，不新增公开 L3/执行权限。** 本版本汇总 v1.16.0（`f39f09a8`）到 `ceb6401f` 的 12 个合并：#206、#207、#208、#140、#196、#199、#200、#202、#209、#201、#198、#210。`dispatch execute`、`dispatch <task-id>`、`daemon` 和 `trigger` 仍为 Phase 0 占位入口；真实 Host 执行与自动派发边界保持不变。
